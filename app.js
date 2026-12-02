@@ -1121,7 +1121,9 @@ function initHistoryFilters(){
 }
 
 let preparedReceipt=null;
-function renderPrint(s){preparedReceipt=s;$('printArea').innerHTML='<div class="receipt"><h2>DISTRIBUIDORA ZIPPER</h2><div>Comprobante #'+esc(s.folio)+' · '+esc(s.fecha)+'</div><div style="margin:6px 0"><strong>'+esc(s.cliente)+'</strong></div>'+(s.items||[]).map(i=>'<div class="line ticket-product-line"><span class="ticket-product">'+esc(i.desc)+(i.promotion?' · OFERTA':'')+'</span><span class="ticket-calculation">'+esc(i.qty)+' × '+money(i.price)+' = <strong>'+money(Math.round(Number(i.qty)*Number(i.price)))+'</strong></span></div>').join('')+'<div class="total"><span>TOTAL</span><strong>'+money(saleTotal(s))+'</strong></div></div>'}
+// Saldo pendiente ANTERIOR del cliente (sin contar esta misma venta si quedó pendiente), para cobrar todo junto.
+function previousDebtForSale(s){try{if(!s||!s.clienteId||typeof clientDebt!=='function')return 0;let d=Number(clientDebt(s.clienteId))||0;const saved=getSales().some(x=>String(x.id)===String(s.id));if(saved&&(paymentMethodOf(s)==='pending'||s.paymentStatus==='pending'))d-=saleTotal(s);return Math.max(0,Math.round(d))}catch(_){return 0}}
+function renderPrint(s){preparedReceipt=s;$('printArea').innerHTML='<div class="receipt"><h2>DISTRIBUIDORA ZIPPER</h2><div>Comprobante #'+esc(s.folio)+' · '+esc(s.fecha)+'</div><div style="margin:6px 0"><strong>'+esc(s.cliente)+'</strong></div>'+(s.items||[]).map(i=>'<div class="line ticket-product-line"><span class="ticket-product">'+esc(i.desc)+(i.promotion?' · OFERTA':'')+'</span><span class="ticket-calculation">'+esc(i.qty)+' × '+money(i.price)+' = <strong>'+money(Math.round(Number(i.qty)*Number(i.price)))+'</strong></span></div>').join('')+'<div class="total"><span>TOTAL</span><strong>'+money(saleTotal(s))+'</strong></div>'+(()=>{const d=previousDebtForSale(s);return d>0?'<div class="total ticket-debt"><span>SALDO PENDIENTE</span><strong>'+money(d)+'</strong></div><div class="total ticket-grand"><span>TOTAL A PAGAR</span><strong>'+money(saleTotal(s)+d)+'</strong></div>':''})()+'</div>'}
 function receiptFormat(){return '80'}
 function applyReceiptFormat(){const f='80';$('receiptFormat').value=f;localStorage.setItem('zipperPrintFormat',f);const width=f==='58'?'48mm':f==='80'?'72mm':'190mm';const receipt=$('printArea').querySelector('.receipt');if(receipt)receipt.style.width=width;$('receiptPreview').innerHTML=$('printArea').innerHTML;const preview=$('receiptPreview').querySelector('.receipt');if(preview){preview.style.maxWidth='100%';preview.style.margin='0 auto'}let style=$('receiptPageStyle');if(!style){style=document.createElement('style');style.id='receiptPageStyle';document.head.appendChild(style)}const chars=f==='58'?16:28;const lines=(preparedReceipt?.items||[]).reduce((sum,i)=>sum+Math.ceil((String(i.desc||'')+(i.promotion?' · OFERTA':'')).length/chars)+1,0);let height=Math.max(65,50+lines*5);if(f!=='letter'&&receipt){const measure=document.createElement('div');measure.className='print-area';measure.style.cssText='position:fixed;left:-10000px;top:0;visibility:hidden;display:block;pointer-events:none';const copy=receipt.cloneNode(true);copy.style.cssText='width:'+width+';max-width:none;margin:0;font-size:11px;overflow-wrap:anywhere';measure.appendChild(copy);document.body.appendChild(measure);try{const actual=copy.getBoundingClientRect().height;if(actual>0)height=Math.max(65,Math.ceil(actual*25.4/96)+10)}finally{measure.remove()}}style.textContent='@media print{@page{size:'+(f==='letter'?'letter':f+'mm '+height+'mm')+';margin:3mm}.print-area .receipt{width:'+width+';max-width:100%;margin:0;font-size:11px;overflow-wrap:anywhere}.receipt .line{gap:6px}.receipt .line strong{white-space:nowrap;flex:none}}';$('receiptFormatNote').textContent=f==='letter'?'Papel carta. Selecciona también carta en el diálogo de impresión.':'Rollo de '+f+' mm. En el diálogo de Android, selecciona el servicio de impresión y el mismo ancho de papel. Desactiva encabezados y pies del navegador si aparecen.'}
 // El ticket se arma apenas se abre la vista previa: así, al tocar Imprimir, se comparte al instante a Fun Print.
@@ -1170,6 +1172,14 @@ async function createReceiptPdfFile(asImage){
   });
   const totalText=clean(money(saleTotal(sale)));
   rows.push({total:true,label:'TOTAL',text:totalText,size:fit('TOTAL  '+totalText,14,9)});
+  // Saldo pendiente anterior del cliente y total a cobrar (destacado en negro).
+  const prevDebt=previousDebtForSale(sale);
+  if(prevDebt>0){
+   const dText=clean(money(prevDebt)),gText=clean(money(saleTotal(sale)+prevDebt));
+   rows.push({rule:'solid'});
+   rows.push({total:true,label:'SALDO PENDIENTE',text:dText,size:fit('SALDO PENDIENTE  '+dText,12,8)});
+   rows.push({total:true,highlight:true,label:'TOTAL A PAGAR',text:gText,size:fit('TOTAL A PAGAR  '+gText,14,9)});
+  }
   const lineH=r=>r.rule?4.5:r.size*1.32;
   const pageH=margin+rows.reduce((sum,r)=>sum+lineH(r),0)+margin;
   if(asImage){
@@ -1186,8 +1196,10 @@ async function createReceiptPdfFile(asImage){
      const ly=(yy+2.2)*scale;ctx.lineWidth=(row.rule==='dotted'?0.7:0.9)*scale;ctx.setLineDash(row.rule==='dotted'?[1*scale,1.8*scale]:[]);
      ctx.beginPath();ctx.moveTo(margin*scale,ly);ctx.lineTo((margin+usable)*scale,ly);ctx.stroke();ctx.setLineDash([]);
     }else if(row.total){
+     if(row.highlight){ctx.fillStyle='#000';ctx.fillRect((margin-1.5)*scale,(yy-1)*scale,(usable+3)*scale,(lineH(row)+1)*scale);ctx.fillStyle='#fff'}
      put(row.label,row.size,margin,yy);
      ctx.textAlign='right';put(row.text,row.size,margin+usable,yy);ctx.textAlign='left';
+     ctx.fillStyle='#000';
     }else{
      ctx.textAlign=row.align==='right'?'right':row.align==='center'?'center':'left';
      put(row.text,row.size,row.align==='right'?margin+usable:row.align==='center'?margin+usable/2:margin,yy);
@@ -1221,8 +1233,10 @@ async function createReceiptPdfFile(asImage){
     const yy=(pageH-y-2.2).toFixed(2);
     commands.push((row.rule==='dotted'?'0.7 w [1 1.8] 0 d ':'0.9 w [] 0 d ')+margin.toFixed(2)+' '+yy+' m '+(margin+usable).toFixed(2)+' '+yy+' l S [] 0 d 0.35 w');
    }else if(row.total){
+    if(row.highlight)commands.push('0 g 0 G '+(margin-1.5).toFixed(2)+' '+(pageH-y-lineH(row)).toFixed(2)+' '+(usable+3).toFixed(2)+' '+(lineH(row)+1).toFixed(2)+' re f 1 g 1 G');
     draw(row.label,row.size,margin);
     draw(row.text,row.size,margin+usable-textWidth(row.text,row.size));
+    if(row.highlight)commands.push('0 g 0 G');
    }else{
     const w=textWidth(row.text,row.size);
     const x=row.align==='right'?margin+usable-w:row.align==='center'?margin+(usable-w)/2:margin;
