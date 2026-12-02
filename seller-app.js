@@ -224,8 +224,39 @@ async function requirePreparedSellerMode(){
  const mode=snap.exists()?snap.data():null;
  if(!mode||mode.enabled!==true||mode.catalogVersion!==1)throw new Error('El acceso de vendedores aún no está activo. Pide al dueño que lo encienda en Control de vendedores.');
 }
+// ===== Ingreso SIN internet =====
+// Al entrar con internet se guarda en el teléfono una "huella" de la clave (PBKDF2, no la clave). Sin internet,
+// si el correo y la clave coinciden con esa huella, el vendedor entra y trabaja con lo guardado. La clave queda
+// solo en memoria mientras la app está abierta, para volver a conectarse sola cuando llegue el internet y enviar las ventas.
+let offlineMode=false,offlinePassword='';
+const OFFLINE_LOGIN_KEY=email=>'zipperSellerOfflineLogin_'+String(email||'').trim().toLowerCase();
+const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
+async function pwHash(password,saltB64){const salt=Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},key,256))}
+async function saveOfflineLogin(email,password,prof){try{const salt=b64(crypto.getRandomValues(new Uint8Array(16)));localStorage.setItem(OFFLINE_LOGIN_KEY(email),JSON.stringify({uid:prof.uid,salt,hash:await pwHash(password,salt)}));localStorage.setItem(PROFILE_KEY(prof.uid),JSON.stringify(prof))}catch(e){console.warn('No se pudo preparar el ingreso sin internet.',e)}}
+async function offlineSignIn(email,password){
+ const saved=JSON.parse(localStorage.getItem(OFFLINE_LOGIN_KEY(email))||'null');
+ if(!saved)return 'Sin internet. Para poder entrar sin internet, primero debes entrar una vez CON internet en este teléfono.';
+ if(await pwHash(password,saved.salt)!==saved.hash)return 'Sin internet: el correo o la clave no coinciden con los que usaste la última vez en este teléfono.';
+ const prof=JSON.parse(localStorage.getItem(PROFILE_KEY(saved.uid))||'null');if(!prof)return 'Sin internet: falta tu perfil guardado. Entra una vez con internet.';
+ profile=prof;offlineMode=true;offlinePassword=password;$('sellerPassword').value='';
+ await activate();status('📴 Sin internet · trabajando con lo guardado en este teléfono. Las ventas se envían solas al volver la señal.','warn');return '';
+}
+// Al volver la señal tras un ingreso sin internet: inicia sesión de verdad y envía lo pendiente.
+// Jornada y visitas hechas sin internet se envían al reconectar (las ventas van por la cola de ventas).
+async function pushOfflineDay(){
+ try{if(session&&session.id===sessionId()){const {openedAt,closedAt,firstSaleAt,...rest}=session;await withTimeout(setDoc(doc(db,'orgs',ORG,'sessions',session.id),{...rest,sellerUid:profile.uid,updatedAt:serverTimestamp()},{merge:true}),15000)}}catch(e){console.warn('Jornada sin internet:',e)}
+ for(const v of visits.filter(x=>x.sellerUid===profile.uid&&x.date===localDate())){try{await withTimeout(setDoc(doc(db,'orgs',ORG,'visits',v.id),{...v,visitedAt:serverTimestamp()},{merge:true}),15000)}catch(e){console.warn('Visita sin internet:',e)}}
+}
+async function reconnectOffline(){
+ if(!offlineMode||!offlinePassword||!profile||!navigator.onLine||reconnectOffline.busy)return;reconnectOffline.busy=true;
+ try{const r=await withTimeout(signInWithEmailAndPassword(auth,profile.email,offlinePassword),15000);if(r.user.uid!==profile.uid)return;offlineMode=false;offlinePassword='';status('Conexión recuperada · enviando ventas…','warn');await pushOfflineDay();await activate()}
+ catch(e){if(/wrong-password|invalid-credential|user-disabled/.test(String(e?.code)))status('Volvió el internet, pero tu clave cambió: sal y entra de nuevo para enviar tus ventas pendientes.','error')}
+ finally{reconnectOffline.busy=false}
+}
 async function signIn(){
  const button=$('sellerLoginButton');button.disabled=true;status('Verificando cuenta…');
+ const typedEmail=$('sellerEmail').value.trim(),typedPassword=$('sellerPassword').value;
+ if(!navigator.onLine){try{const msg=await offlineSignIn(typedEmail,typedPassword);if(msg){status(msg,'error');button.disabled=false}}catch(e){status('No se pudo entrar sin internet.','error');button.disabled=false}return}
  try{
   await setPersistence(auth,browserLocalPersistence);
   const result=await signInWithEmailAndPassword(auth,$('sellerEmail').value.trim(),$('sellerPassword').value);
@@ -233,10 +264,14 @@ async function signIn(){
   const data=member.exists()?member.data():null;
   if(!data||data.active!==true||data.role!=='seller'){await signOut(auth);throw new Error('Esta cuenta no tiene un perfil de vendedor activo. Pide al dueño que revise su acceso.')}
   await requirePreparedSellerMode();
-  profile={uid:result.user.uid,email:result.user.email||'',...data};
+  profile={uid:result.user.uid,email:result.user.email||'',...data};offlineMode=false;offlinePassword='';
+  await saveOfflineLogin(typedEmail,typedPassword,profile);
   $('sellerPassword').value='';
   await activate();
- }catch(error){status(loginError(error),'error');button.disabled=false}
+ }catch(error){
+  // Señal sin datos (o se cortó): intenta el ingreso sin internet con la huella guardada.
+  if(String(error?.code||'').includes('network-request-failed')||error?.code==='timeout'){const msg=await offlineSignIn(typedEmail,typedPassword).catch(()=>'No se pudo entrar sin internet.');if(!msg)return;status(msg,'error');button.disabled=false;return}
+  status(loginError(error),'error');button.disabled=false}
 }
 function loginError(error){
  const code=String(error?.code||'');
@@ -267,12 +302,13 @@ async function activate(){
  const remote=await readSession();if(remote)session=remote;
  if(session?.routeWeek){$('sellerWeek').value=session.routeWeek;renderRouteDays();if(session.routeDay)$('sellerDay').value=session.routeDay}
  render();status(navigator.onLine?'Bienvenido, '+(profile.displayName||'vendedor')+'. Cargando tu ruta…':'Sin conexión · mostrando lo guardado en este teléfono.',navigator.onLine?'':'warn');
+ if(offlineMode){render();return}
  watchCloud();if(navigator.onLine)await refreshFromServer();await flushPendingSales();render();
 }
 function saveSessionLocal(){try{localStorage.setItem(prefix()+'session',JSON.stringify(session))}catch(_){}}
 function watchCloud(){
  unsubs.forEach(fn=>{try{fn()}catch(_){}});unsubs=[];
- unsubs.push(onSnapshot(doc(db,'orgs',ORG,'members',profile.uid),snap=>{const m=snap.exists()?snap.data():null;if(!m||m.active!==true||m.role!=='seller')lockRevokedSeller()},error=>console.warn('No se pudo revisar el estado del perfil vendedor.',error)));
+ unsubs.push(onSnapshot(doc(db,'orgs',ORG,'members',profile.uid),snap=>{if(snap.metadata.fromCache)return;const m=snap.exists()?snap.data():null;if(!m||m.active!==true||m.role!=='seller')lockRevokedSeller()},error=>console.warn('No se pudo revisar el estado del perfil vendedor.',error)));
  const watch=(q,kind)=>unsubs.push(onSnapshot(q,snap=>{const rows=snap.docs.map(d=>({id:d.id,...d.data()}));if(kind==='clients')clients=rows;else if(kind==='products')products=rows;else if(kind==='sales')sales=rows;else if(kind==='visits')visits=rows;cacheWrite(kind,rows);if(kind==='clients')renderRouteDays();render()},error=>{console.error(error);if(kind!=='visits')status('No se pudo actualizar '+kind+'. Los datos guardados en este teléfono siguen disponibles.','warn')}));
  watch(query(collection(db,'orgs',ORG,'clients'),where('assignedSellerUids','array-contains',profile.uid)),'clients');
  watch(query(collection(db,'orgs',ORG,'products'),where('sellerVisible','==',true)),'products');
@@ -301,6 +337,7 @@ async function startSession(){
  const row={id:sessionId(),sellerUid:profile.uid,routeWeek:week,routeDay:day,status:'open',openedAt:prev.openedAt||serverTimestamp(),openedAtLocal:prev.openedAtLocal||now,closedAt:null,closedAtLocal:null,firstSaleAt:prev.firstSaleAt||null,firstSaleAtLocal:prev.firstSaleAtLocal||null,salesCount:Number(prev.salesCount||0),updatedAt:serverTimestamp()};
  session={...row,openedAt:row.openedAtLocal};saveSessionLocal();render();
  status('✅ Jornada iniciada · Semana '+week+' · '+day+'. Ya puedes marcar visitas y tomar pedidos.','ok');
+ if(offlineMode){button.disabled=sessionOpen();return}
  try{await setDoc(doc(db,'orgs',ORG,'sessions',row.id),row,{merge:true})}
  catch(error){console.error(error);session=null;saveSessionLocal();render();status('No se pudo iniciar la jornada en Firebase: '+(isPermission(error)?'permiso denegado. Avisa al dueño para que revise tu acceso.':(error.message||'')),'error')}
  finally{button.disabled=sessionOpen()}
@@ -312,6 +349,7 @@ async function closeSession(auto){
  const now=new Date().toISOString();
  session={...session,status:'closed',closedAt:now,closedAtLocal:now};saveSessionLocal();render();
  status('Jornada cerrada · '+todaySales().length+' ventas hoy.','ok');
+ if(offlineMode)return;
  try{await setDoc(doc(db,'orgs',ORG,'sessions',session.id),{status:'closed',closedAt:serverTimestamp(),closedAtLocal:now,updatedAt:serverTimestamp()},{merge:true})}
  catch(error){status('No se pudo cerrar la jornada en Firebase: '+(error.message||''),'error')}
 }
@@ -322,6 +360,7 @@ async function markVisited(clientId){
  const row={id,sellerUid:profile.uid,clientId:String(client.id),date,status:'visited',routeWeek:week,routeDay:day,visitedAt:serverTimestamp()};
  visits=[...visits.filter(v=>v.id!==id),{...row,visitedAt:new Date().toISOString()}];cacheWrite('visits',visits);render();
  status('👣 '+client.name+' marcado como visitado sin venta.','ok');
+ if(offlineMode)return;
  try{await setDoc(doc(db,'orgs',ORG,'visits',id),row,{merge:true})}
  catch(error){status('No se pudo guardar la visita: '+(error.message||''),'error')}
 }
@@ -352,6 +391,7 @@ function placeInRoute(week,client,day,pos){
 function rutCheck(v){const r=String(v||'').toUpperCase().replace(/[^0-9K]/g,'');if(r.length<8||r.length>9)return null;const body=r.slice(0,-1),dv=r.slice(-1);if(!/^\d+$/.test(body))return null;let sum=0,m=2;for(let i=body.length-1;i>=0;i--){sum+=Number(body[i])*m;m=m===7?2:m+1}const res=11-(sum%11),ok=res===11?'0':res===10?'K':String(res);return ok===dv?body.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+'-'+dv:null}
 function fieldError(id,text){const msg=$('cfMsg');document.querySelectorAll('#clientEditor .field-error').forEach(x=>x.classList.remove('field-error'));msg.textContent='⚠ '+text;const el=$(id);if(el){el.classList.add('field-error');el.scrollIntoView({behavior:'smooth',block:'center'});setTimeout(()=>el.focus(),250)}status(text,'error')}
 async function saveClientForm(){
+ if(offlineMode){status('Sin internet: crear o cambiar clientes se puede cuando vuelva la señal. Las ventas sí se guardan.','warn');return}
  const name=$('cfName').value.trim(),address=$('cfAddress').value.trim(),digits=$('cfPhone').value.replace(/\D/g,''),msg=$('cfMsg');
  if(name.length<2)return fieldError('cfName','Falta el nombre del local o cliente.');
  if(address.length<3)return fieldError('cfAddress','Falta la dirección.');
@@ -391,6 +431,7 @@ async function saveClientForm(){
  finally{$('cfSave').disabled=false}
 }
 async function saveRoutes(changes){
+ if(offlineMode){status('Sin internet: crear o cambiar clientes se puede cuando vuelva la señal. Las ventas sí se guardan.','warn');return}
  for(const {client,week,route} of changes){const mine={...(client.sellerRoutes?.[profile.uid]||{})};if(route)mine[week]=route;else delete mine[week];client.sellerRoutes={...(client.sellerRoutes||{}),[profile.uid]:mine}}
  cacheWrite('clients',clients);renderRouteDays();render();
  try{await Promise.all(changes.map(({client})=>updateDoc(doc(db,'orgs',ORG,'clients',String(client.id)),{[`sellerRoutes.${profile.uid}`]:client.sellerRoutes[profile.uid]})))}
@@ -552,7 +593,7 @@ async function saveSale(withWhatsApp){
    finish('✏️ Venta #'+sale.folio+' modificada · '+client.name+' · '+money(total)+'.');return;
   }
   if(editing){queueWrite(queueRead().filter(q=>String(q.id)!==String(editing.id)));restoreLocal(editing)}
-  if(!navigator.onLine)throw Object.assign(new Error('offline'),{code:'unavailable'});
+  if(!navigator.onLine||offlineMode)throw Object.assign(new Error('offline'),{code:'unavailable'});
   await withTimeout(commitSale(sale),12000);applyLocalSale(sale);
   const vId=profile.uid+'_'+localDate()+'_'+client.id;
   setDoc(doc(db,'orgs',ORG,'visits',vId),{id:vId,sellerUid:profile.uid,clientId:String(client.id),date:localDate(),status:'sale',saleId:sale.id,routeWeek:week,routeDay:day,visitedAt:serverTimestamp()},{merge:true}).catch(e=>console.warn('Visita:',e));
@@ -567,6 +608,7 @@ async function saveSale(withWhatsApp){
 }
 async function flushPendingSales(){
  if(!profile||!navigator.onLine)return;
+ if(offlineMode||!auth.currentUser){await reconnectOffline();return}
  let queue=queueRead();if(!queue.length)return;
  status('Enviando '+queue.length+' ventas pendientes…','warn');
  for(const sale of queue){
@@ -578,7 +620,7 @@ async function flushPendingSales(){
  }
  await refreshFromServer();status('Firebase al día · ventas pendientes enviadas.','ok')
 }
-async function logout(){if(cart.length&&!window.confirm('Tienes un pedido sin guardar. ¿Salir igual?'))return;unsubs.forEach(fn=>{try{fn()}catch(_){}});unsubs=[];await signOut(auth);profile=null;session=null;cart=[];selectedClient=null;showApp(false);$('sellerLoginButton').disabled=false;status('Sesión cerrada.')}
+async function logout(){if(cart.length&&!window.confirm('Tienes un pedido sin guardar. ¿Salir igual?'))return;if(offlineMode&&queueRead().length&&!window.confirm('Tienes '+queueRead().length+' ventas sin enviar (no hay internet). Quedan guardadas en este teléfono, pero se enviarán cuando vuelvas a entrar con internet. ¿Salir igual?'))return;offlineMode=false;offlinePassword='';unsubs.forEach(fn=>{try{fn()}catch(_){}});unsubs=[];await signOut(auth);profile=null;session=null;cart=[];selectedClient=null;showApp(false);$('sellerLoginButton').disabled=false;status('Sesión cerrada.')}
 
 function wire(){
  $('sellerLoginButton').onclick=signIn;$('sellerForgot').onclick=resetPassword;$('sellerPassword').onkeydown=e=>{if(e.key==='Enter')signIn()};
@@ -606,13 +648,14 @@ function wire(){
  document.querySelectorAll('.pay-opt').forEach(b=>b.onclick=()=>{$('sellerPayment').value=b.dataset.pay;document.querySelectorAll('.pay-opt').forEach(x=>x.classList.toggle('on',x===b))});$('saveOnly').onclick=()=>saveSale(false);$('saveAndWhatsApp').onclick=()=>saveSale(true);
  $('sellerSalesToday').onclick=e=>{const m=e.target.closest('[data-modsale],[data-annul]');if(m){if(m.dataset.modsale)startEdit(m.dataset.modsale);else annulSale(m.dataset.annul);return}const b=e.target.closest('[data-wa]');if(!b)return;const s=[...queueRead(),...sales].find(x=>String(x.id)===String(b.dataset.wa));if(s)sendWhatsApp(s)};
  document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab(b.dataset.tab);window.scrollTo({top:0})});
- window.addEventListener('online',async()=>{status('Conexión recuperada · sincronizando…','warn');await flushPendingSales();if(navigator.onLine)await refreshFromServer();render()});
+ window.addEventListener('online',async()=>{if(offlineMode){await reconnectOffline();return}status('Conexión recuperada · sincronizando…','warn');await flushPendingSales();if(navigator.onLine)await refreshFromServer();render()});
  window.addEventListener('offline',()=>{status('Sin internet · los cambios quedarán pendientes.','warn');render()});
 }
 // Reloj de la jornada: revisa cada 30 segundos.
 let clockDay=localDate(),warnedDay='';
 async function clockTick(){
  if(!profile)return;
+ if(offlineMode&&navigator.onLine)reconnectOffline();
  if(queueRead().length&&navigator.onLine&&!clockTick.flushing){clockTick.flushing=true;withTimeout(flushPendingSales(),60000).then(()=>render()).catch(()=>{}).finally(()=>{clockTick.flushing=false})}
  const today=localDate(),d=new Date(),mins=d.getHours()*60+d.getMinutes();
  if(today!==clockDay){
