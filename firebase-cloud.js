@@ -109,6 +109,16 @@ function updateSyncIndicator() {
     message='Firebase al día · cambios sincronizados.';
     state='sync-ok';
   }
+  // Al volver la señal y terminar de subir, avisa unos segundos que todo quedó guardado en la nube.
+  window.__zipperSyncState=state;
+  if(state!=='sync-ok'&&(pending||!online||lastSyncError))window.__zipperHadPending=true;
+  if(indicator&&state==='sync-ok'&&window.__zipperHadPending) {
+    window.__zipperHadPending=false;
+    indicator.textContent='✅ Listo: los cambios hechos sin internet ya están guardados en la nube.';
+    indicator.classList.remove('hidden','sync-pending','sync-offline','sync-error');indicator.classList.add('sync-ok');
+    clearTimeout(window.__zipperSyncOkTimer);window.__zipperSyncOkTimer=setTimeout(()=>{if(window.__zipperSyncState==='sync-ok')indicator.classList.add('hidden')},5000);
+    return;
+  }
   if(indicator) {
     indicator.textContent=message;
     indicator.classList.remove('sync-ok','sync-pending','sync-offline','sync-error');

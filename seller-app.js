@@ -132,9 +132,9 @@ function showClientSales(id,todayOnly){
 // ===== Precios y búsqueda como en la app del dueño =====
 function searchScore(text,q){const t=norm(text),x=norm(q);if(!x)return 99;if(t===x)return 0;if(t.startsWith(x))return 1;const words=t.split(/[^a-z0-9]+/).filter(Boolean);if(words.some(w=>w.startsWith(x)))return 2;if(t.includes(x))return 3;return 99}
 // Tabsin limonada: caja de 60 a $27.500 mezclando día y noche (igual que los Big Time Ultra se suman entre colores).
-const isTabsinLim=p=>/tabs?[ ._-]*sin.*limonada/.test(String(p?.name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''));
+const isTabsinLim=p=>{const n=String((p?.name||'')+' '+(p?.flavor||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');return /\bta[bp]s?[ ._-]*sin/.test(n)&&/limon|calient/.test(n)&&!/pastilla/.test(n)};
 const TABSIN_BOX={minQty:60,price:27500/60,label:'Caja de 60 (día y noche mezclados): $27.500'};
-const promosOf=p=>{const ps=Array.isArray(p?.promotions)?p.promotions:[];return isTabsinLim(p)&&!ps.some(x=>Number(x.minQty)>=60)?ps.concat([TABSIN_BOX]):ps};
+const promosOf=p=>{const ps=Array.isArray(p?.promotions)?p.promotions:[];return isTabsinLim(p)?ps.filter(x=>Number(x.minQty)<60).concat([TABSIN_BOX]):ps};
 const promoGroup=p=>p?.variantKey==='bigtime-ultra'?'bigtime-ultra':isTabsinLim(p)?'tabsin-limonada':null;
 function effectivePrice(p,qty){let price=Number(p.price)||0,applied=null;const g=promoGroup(p);let q=qty;if(g)q=cart.reduce((a,i)=>{const x=productOf(i.productId);return a+(x&&promoGroup(x)===g?i.qty:0)},0);promosOf(p).slice().sort((a,b)=>Number(b.minQty)-Number(a.minQty)).some(pr=>{if(q>=Number(pr.minQty)&&Number(pr.price)>=0){price=Number(pr.price);applied=pr;return true}return false});return {price,applied}}
 const productOf=id=>products.find(p=>String(p.id)===String(id));

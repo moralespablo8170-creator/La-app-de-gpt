@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261202-109';
+const CACHE_NAME = 'zipper-app-pwa-20261202-110';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,7 +14,7 @@ const APP_SHELL = [
   "./assets/ilustraciones/vendedores.svg",
   "./assets/ilustraciones/nube.svg",
   "./assets/ilustraciones/carrito.svg",
-  "./app.js?v=20261202-off1",
+  "./app.js?v=20261202-off2",
   "./whatsapp.js?v=20261115-4",
   "./cobranza.js?v=20261116-5",
   "./ideas.js?v=20261125-nosug",
@@ -29,7 +29,7 @@ const APP_SHELL = [
   "./producto-foto.js?v=20261119-confirma1",
   "./rutas-clientes.js?v=20261119-confirma1",
   "./proyecciones.js?v=20261117-8",
-  "./firebase-cloud.js?v=20261202-off1",
+  "./firebase-cloud.js?v=20261202-off2",
   "./firebase-config.js",
   "./firebase-test-config.js",
   "./seller-assignments.js?v=zipper-seller-bulk-20261115-v2",
@@ -38,7 +38,7 @@ const APP_SHELL = [
   "./repartidor-manifest.json?v=1",
   "./driver-app.js?v=20261120-ticket2",
   "./vendedor-manifest.json?v=1",
-  "./seller-app.js?v=20261202-off1",
+  "./seller-app.js?v=20261202-off2",
   "./vendedor-catalogo.js?v=20261117-3",
   "./seller-admin.html",
   "./seller-admin.js?v=20261122-editar1",
