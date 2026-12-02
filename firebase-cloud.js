@@ -960,8 +960,23 @@ async function connectUi() {
     } catch(error) {
       console.error('Firebase: no se pudo restaurar la sesión.',error);
       updateSyncIndicator();
+      // Sin internet al abrir: los cambios quedan en la cola del teléfono y se reintenta
+      // cada 30 segundos, así se suben solos apenas vuelve la señal (aunque el teléfono no avise).
+      clearTimeout(window.__zipperResumeTimer);
+      window.__zipperResumeTimer=setTimeout(()=>{if(!activeProfile&&auth.currentUser===user)retrySession(user)},30000);
     }
   });
+  async function retrySession(user){
+    try{
+      const profile=await memberFor(user);
+      if(!profile||profile.role!=='owner')return;
+      activeProfile=profile;
+      if(localStorage.getItem('zipperStorageMode')==='cloud')await startSync(profile);else updateSyncIndicator();
+      announceProfile(profile);cloudLabel();
+    }catch(error){
+      window.__zipperResumeTimer=setTimeout(()=>{if(!activeProfile&&auth.currentUser===user)retrySession(user)},30000);
+    }
+  }
 }
 async function publishCatalog(payload){
   const user=auth.currentUser;
