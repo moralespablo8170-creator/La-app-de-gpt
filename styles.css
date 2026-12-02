@@ -377,3 +377,4 @@
 .sii-chip.copied+.sii-unmark{display:inline-block}
 .sii-rut{display:inline-block;margin-top:6px;font-size:13px}
 .sii-copy-all{margin:8px 0;font-weight:800}
+.receipt .ticket-debt{font-size:13px;border-top:2px solid #000}.receipt .ticket-grand{background:#000;color:#fff;padding:6px 5px;border:0;font-size:15px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
