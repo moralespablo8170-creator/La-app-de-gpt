@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261202-112';
+const CACHE_NAME = 'zipper-app-pwa-20261202-113';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -25,7 +25,7 @@ const APP_SHELL = [
   "./historial-atajos.js?v=20261118-1",
   "./pedidos-catalogo.js?v=20261126-tel1",
   "./avisos-inicio.js?v=20261119-1",
-  "./fotos-productos.js?v=20261202-fotos2",
+  "./fotos-productos.js?v=20261202-vend1",
   "./producto-foto.js?v=20261119-confirma1",
   "./rutas-clientes.js?v=20261119-confirma1",
   "./proyecciones.js?v=20261117-8",
@@ -38,7 +38,7 @@ const APP_SHELL = [
   "./repartidor-manifest.json?v=1",
   "./driver-app.js?v=20261120-ticket2",
   "./vendedor-manifest.json?v=1",
-  "./seller-app.js?v=20261202-off2",
+  "./seller-app.js?v=20261202-vend1",
   "./vendedor-catalogo.js?v=20261117-3",
   "./seller-admin.html",
   "./seller-admin.js?v=20261122-editar1",
@@ -52,7 +52,8 @@ const APP_SHELL = [
   "./assets/zipper-panel.webp",
   "./assets/icono-512.png?v=20261015-icono-exterior-v2"
 ];
-const FIREBASE_FILES = ["app","auth","firestore"].map(n => "https://www.gstatic.com/firebasejs/11.10.0/firebase-"+n+".js");
+// Librerías de Firebase de la app del dueño (11.10.0) y de la app de vendedores (13.1.0).
+const FIREBASE_FILES = ["11.10.0","13.1.0"].flatMap(v => ["app","auth","firestore"].map(n => "https://www.gstatic.com/firebasejs/"+v+"/firebase-"+n+".js"));
 self.addEventListener('install', event => {
   event.waitUntil((async () => { const cache=await caches.open(CACHE_NAME); await cache.add('./index.html'); await Promise.allSettled(APP_SHELL.filter(url=>url!=='./index.html').map(url=>cache.add(url)));await Promise.allSettled(FIREBASE_FILES.map(url=>cache.add(new Request(url,{mode:'cors'})))); await self.skipWaiting(); })());
 });

@@ -65,7 +65,7 @@
     return '<img class="pthumb" data-photo-key="'+hit.key+'" src="'+(u||'data:image/gif;base64,R0lGODlhAQABAAAAACw=')+'" alt="" loading="lazy"'+(u?'':' style="visibility:hidden"')+' onerror="this.style.visibility=\'hidden\'">';
   }
   const css=document.createElement('style');
-  css.textContent='.pthumb{width:44px;height:44px;flex:none;object-fit:contain;background:#fff;border-radius:9px;border:1px solid #e2e8f0;padding:2px}';
+  css.textContent='.unit-price{display:block;color:#0f766e;font-weight:800;font-size:.85em}.pthumb{width:44px;height:44px;flex:none;object-fit:contain;background:#fff;border-radius:9px;border:1px solid #e2e8f0;padding:2px}';
   (document.head||document.documentElement).appendChild(css);
   // Precio por unidad de un display: "$215 c/u · 20 und" (vacío si no se sabe o si se vende por unidad).
   function unitInfo(p,price){const hit=p&&(byProduct[String(p.id)]||(p.baseProductId!=null?byProduct[String(p.baseProductId)]:null));const u=Number(hit?.units)||0;const pr=Number(price??p?.price)||0;if(!(u>1)||!(pr>u))return '';return '$'+Math.round(pr/u).toLocaleString('es-CL')+' c/u · '+u+' und'}

@@ -22,6 +22,7 @@ const DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
 const $=id=>document.getElementById(id);
 let profile=null,clients=[],products=[],sales=[],visits=[],selectedClient=null,cart=[],session=null,unsubs=[],showTray=false,currentTab='route';
 const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(Object.assign(new Error('timeout'),{code:'timeout'})),ms))]);
 const prefix=()=>profile?'zipperSeller_'+profile.uid+'_':'zipperSeller_guest_';
 const cacheRead=name=>{try{const v=JSON.parse(localStorage.getItem(prefix()+name)||'[]');return Array.isArray(v)?v:[]}catch(_){return []}};
 const cacheWrite=(name,value)=>{try{localStorage.setItem(prefix()+name,JSON.stringify(value))}catch(error){console.error(error)}};
@@ -144,6 +145,8 @@ function editBack(p){if(!editingSale)return 0;const k=String(p.baseProductId||p.
 function stockBadge(n){n=Math.max(0,Number(n)||0);return n===0?'<b class="stock-badge stock-zero">0 · SIN STOCK</b>':n<=5?'<b class="stock-badge stock-low">'+n+' · STOCK BAJO</b>':'<b class="stock-badge stock-ok">'+n+' · STOCK OK</b>'}
 const colorDot=p=>'<span class="dot"'+(p?.barColorHex||COLORS[p?.barColor]?' style="background:'+(p.barColorHex||COLORS[p.barColor])+'"':'')+'></span>';
 const dot=p=>window.zipperProductPhotos?window.zipperProductPhotos.thumb(p,colorDot(p)):colorDot(p);
+// Precio por unidad de un display (ej. Tifany $4.300 → $215 c/u · 20 und), igual que en la app del dueño.
+const unitLine=p=>{const u=p&&window.zipperProductPhotos?.unitInfo?.(p);return u?'<small class="unit-price">'+u+'</small>':''};
 const COLORS={verde:'#22c55e',celeste:'#38bdf8',morado:'#7c3aed',menta:'#9ae6b4',cafe:'#8b5e3c',gris:'#808080',negro:'#111827',rosado:'#ec4899',naranja:'#f97316',amarillo:'#facc15',azul:'#2563eb',rojo:'#ef4444'};
 const isRemedy=p=>norm(p?.category).includes('remedio');
 const sellable=()=>products.filter(p=>p&&p.active!==false&&p.id!=null&&String(p.name||'').trim()&&!isRemedy(p)).sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
@@ -170,14 +173,14 @@ function renderSale(){
  cat.innerHTML='<option value="">Todas las categorías</option>'+cats.map(x=>'<option value="'+safeText(x)+'">'+safeText(x)+'</option>').join('');if(cats.includes(cur))cat.value=cur;
  const q=$('cartSearchName').value.trim(),catv=cat.value;
  const list=(q.length>=2||catv)?sellable().filter(p=>(!catv||(p.category||'Otros')===catv)&&(!q||searchScore(p.name,q)<99)).sort((a,b)=>searchScore(a.name,q)-searchScore(b.name,q)||String(a.name).localeCompare(String(b.name),'es')).slice(0,q?10:40):[];
- $('productSuggestions').innerHTML=draftId?'':list.map(p=>'<button type="button" class="suggestion" data-pick="'+safeText(p.id)+'">'+dot(p)+'<span><strong>'+safeText(p.name)+'</strong><small>'+money(p.price)+((p.promotions||[]).length?' <span class="offer">OFERTA</span>':'')+'</small>'+stockBadge(availableStock(p))+'</span></button>').join('')||(q.length>=2?'<p class="muted">Sin coincidencias.</p>':'');
+ $('productSuggestions').innerHTML=draftId?'':list.map(p=>'<button type="button" class="suggestion" data-pick="'+safeText(p.id)+'">'+dot(p)+'<span><strong>'+safeText(p.name)+'</strong><small>'+money(p.price)+(promosOf(p).length?' <span class="offer">OFERTA</span>':'')+'</small>'+unitLine(p)+stockBadge(availableStock(p))+'</span></button>').join('')||(q.length>=2?'<p class="muted">Sin coincidencias.</p>':'');
  const d=draftId?productOf(draftId):null;
- $('productDraft').innerHTML=d?'<div class="draft-product"><div style="display:flex;gap:10px;align-items:center">'+dot(d)+'<div><strong>'+safeText(d.name)+'</strong><small>'+money(d.price)+' · Stock: '+stockBadge(availableStock(d))+((d.promotions||[]).length?' · Oferta: '+d.promotions.map(pr=>'desde '+pr.minQty+' a '+money(pr.price)).join(', '):'')+'</small></div></div><div class="draft-controls"><input id="draftQty" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Cantidad" value="'+safeText(draftQty)+'"><button id="assignDraft" class="primary" type="button"'+(Number(draftQty)>=1?'':' disabled')+'>Asignar</button><button id="cancelDraft" class="secondary" type="button">✕</button></div></div>':'';
+ $('productDraft').innerHTML=d?'<div class="draft-product"><div style="display:flex;gap:10px;align-items:center">'+dot(d)+'<div><strong>'+safeText(d.name)+'</strong><small>'+money(d.price)+' · Stock: '+stockBadge(availableStock(d))+(promosOf(d).length?' · Oferta: '+promosOf(d).map(pr=>'desde '+pr.minQty+' a '+money(pr.price)).join(', '):'')+'</small>'+unitLine(d)+'</div></div><div class="draft-controls"><input id="draftQty" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Cantidad" value="'+safeText(draftQty)+'"><button id="assignDraft" class="primary" type="button"'+(Number(draftQty)>=1?'':' disabled')+'>Asignar</button><button id="cancelDraft" class="secondary" type="button">✕</button></div></div>':'';
  // bandeja
  const units=cart.reduce((a,i)=>a+i.qty,0);
  $('cartUnits').textContent=String(units);
- $('chosenProducts').innerHTML=cart.length?cart.map(i=>{const p=productOf(i.productId),ep=p?effectivePrice(p,i.qty):{price:i.price};const promos=p&&Array.isArray(p.promotions)?p.promotions.filter(pr=>Number(pr.minQty)>1):[];const g=p&&promoGroup(p);const groupQty=g?cart.reduce((a,k)=>{const x=productOf(k.productId);return a+(x&&promoGroup(x)===g?k.qty:0)},0):i.qty;const next=!ep.applied&&promos.length?promos.slice().sort((a,b)=>a.minQty-b.minQty).find(pr=>groupQty<Number(pr.minQty)):null;
-   return '<div class="chosen-line"><div>'+(p?dot(p):'')+'<div style="display:flex;flex-direction:column;gap:3px;min-width:0"><strong>'+safeText(i.name)+'</strong><span>'+i.qty+' × '+(ep.applied?'<s>'+money(p.price)+'</s> <b class="offer-line">'+money(ep.price)+'</b> <span class="offer">OFERTA</span>':money(ep.price))+' = <b>'+money(i.qty*ep.price)+'</b></span>'+(next?'<span class="offer-hint">🏷️ Oferta: llevando '+next.minQty+(g?' (sumando colores)':'')+' quedan a '+money(next.price)+' c/u · faltan '+(Number(next.minQty)-groupQty)+'</span>':'')+(p?'<span>Stock disponible: '+stockBadge(availableStock(p))+'</span>':'')+'</div></div><div class="chosen-actions"><button class="qty-btn" type="button" data-minus="'+safeText(i.productId)+'">−</button><b>'+i.qty+'</b><button class="qty-btn" type="button" data-plus="'+safeText(i.productId)+'">＋</button><button class="delete-line" type="button" data-del="'+safeText(i.productId)+'">✕</button></div></div>'}).join(''):'<p class="muted">Todavía no hay productos. Búscalos arriba por nombre.</p>';
+ $('chosenProducts').innerHTML=cart.length?cart.map(i=>{const p=productOf(i.productId),ep=p?effectivePrice(p,i.qty):{price:i.price};const promos=p?promosOf(p).filter(pr=>Number(pr.minQty)>1):[];const g=p&&promoGroup(p);const groupQty=g?cart.reduce((a,k)=>{const x=productOf(k.productId);return a+(x&&promoGroup(x)===g?k.qty:0)},0):i.qty;const next=!ep.applied&&promos.length?promos.slice().sort((a,b)=>a.minQty-b.minQty).find(pr=>groupQty<Number(pr.minQty)):null;
+   return '<div class="chosen-line"><div>'+(p?dot(p):'')+'<div style="display:flex;flex-direction:column;gap:3px;min-width:0"><strong>'+safeText(i.name)+'</strong>'+unitLine(p)+'<span>'+i.qty+' × '+(ep.applied?'<s>'+money(p.price)+'</s> <b class="offer-line">'+money(ep.price)+'</b> <span class="offer">OFERTA</span>':money(ep.price))+' = <b>'+money(i.qty*ep.price)+'</b></span>'+(next?'<span class="offer-hint">🏷️ Oferta: llevando '+next.minQty+(g?' (sumando colores)':'')+' quedan a '+money(next.price)+' c/u · faltan '+(Number(next.minQty)-groupQty)+'</span>':'')+(p?'<span>Stock disponible: '+stockBadge(availableStock(p))+'</span>':'')+'</div></div><div class="chosen-actions"><button class="qty-btn" type="button" data-minus="'+safeText(i.productId)+'">−</button><b>'+i.qty+'</b><button class="qty-btn" type="button" data-plus="'+safeText(i.productId)+'">＋</button><button class="delete-line" type="button" data-del="'+safeText(i.productId)+'">✕</button></div></div>'}).join(''):'<p class="muted">Todavía no hay productos. Búscalos arriba por nombre.</p>';
  $('cartTotal').textContent=money(cartTotal());
  const canSave=sessionOpen()&&cart.length>0;$('saveOnly').disabled=!canSave;$('saveAndWhatsApp').disabled=!canSave;$('saveSummary').textContent=!sessionOpen()?'Inicia la jornada para poder guardar.':!cart.length?(editingSale?'Si el cliente ya no quiere nada, vuelve y usa «Anular venta».':'Agrega productos para guardar.'):editingSale?'Al guardar, la venta #'+(editingSale.folio||'')+' se reemplaza por esta (el stock se ajusta solo).':'Queda anotado para que quien entrega sepa cómo cobrar.';
  $('saveOnly').textContent=editingSale?'💾 Guardar cambios':'💾 Guardar';
@@ -253,7 +256,7 @@ async function resetPassword(){
 }
 async function readSession(){
  // Leer una jornada que aún no existe puede ser rechazado por las reglas: se trata como "sin jornada".
- try{const snap=await getDoc(doc(db,'orgs',ORG,'sessions',sessionId()));return snap.exists()?{id:snap.id,...snap.data()}:null}
+ try{const snap=await withTimeout(getDoc(doc(db,'orgs',ORG,'sessions',sessionId())),6000);return snap.exists()?{id:snap.id,...snap.data()}:null}
  catch(error){if(!isPermission(error))console.warn('Jornada:',error);return null}
 }
 async function activate(){
@@ -550,13 +553,13 @@ async function saveSale(withWhatsApp){
   }
   if(editing){queueWrite(queueRead().filter(q=>String(q.id)!==String(editing.id)));restoreLocal(editing)}
   if(!navigator.onLine)throw Object.assign(new Error('offline'),{code:'unavailable'});
-  await commitSale(sale);applyLocalSale(sale);
+  await withTimeout(commitSale(sale),12000);applyLocalSale(sale);
   const vId=profile.uid+'_'+localDate()+'_'+client.id;
   setDoc(doc(db,'orgs',ORG,'visits',vId),{id:vId,sellerUid:profile.uid,clientId:String(client.id),date:localDate(),status:'sale',saleId:sale.id,routeWeek:week,routeDay:day,visitedAt:serverTimestamp()},{merge:true}).catch(e=>console.warn('Visita:',e));
   finish('✅ Venta #'+sale.folio+' guardada · '+client.name+' · '+money(total)+'.');
  }catch(error){
   console.error(error);
-  if(['unavailable','deadline-exceeded','aborted','cancelled'].includes(error.code)||!navigator.onLine){
+  if(['unavailable','deadline-exceeded','aborted','cancelled','timeout'].includes(error.code)||!navigator.onLine){
    const q=queueRead();if(!q.some(item=>String(item.id)===String(sale.id)))q.push(sale);queueWrite(q);applyLocalSale(sale);
    finish('📱 Venta #'+sale.folio+' guardada en el teléfono. Se enviará a Firebase al volver la señal.');
   }else status('No se guardó la venta: '+(isPermission(error)?'Firebase rechazó el permiso. Avisa al dueño.':(error.message||'revisa la conexión o el stock.')),'error');
@@ -610,6 +613,7 @@ function wire(){
 let clockDay=localDate(),warnedDay='';
 async function clockTick(){
  if(!profile)return;
+ if(queueRead().length&&navigator.onLine&&!clockTick.flushing){clockTick.flushing=true;withTimeout(flushPendingSales(),60000).then(()=>render()).catch(()=>{}).finally(()=>{clockTick.flushing=false})}
  const today=localDate(),d=new Date(),mins=d.getHours()*60+d.getMinutes();
  if(today!==clockDay){
   clockDay=today;selectedClient=null;cart=[];changingRoute=false;
@@ -630,18 +634,29 @@ async function clockTick(){
 setInterval(()=>{clockTick().catch(e=>console.warn(e))},30000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)clockTick().catch(()=>{})});
 wire();
+// Sin internet (o con señal sin datos) Firebase no contesta: no se cierra la sesión del vendedor.
+const offlineError=e=>!navigator.onLine||['unavailable','deadline-exceeded','failed-precondition','timeout'].includes(e?.code)||/offline|network|timeout/i.test(String(e?.message||''));
+const PROFILE_KEY=uid=>'zipperSellerProfile_'+uid;
+async function startOffline(user){
+ const saved=JSON.parse(localStorage.getItem(PROFILE_KEY(user.uid))||'null');
+ if(!saved||saved.uid!==user.uid){status('Sin internet: la primera vez debes entrar con internet.','error');setTimeout(()=>retryProfile(user),30000);return}
+ profile=saved;await activate();status('Sin internet · trabajando con lo guardado en este teléfono. Las ventas se envían solas al volver la señal.','warn');
+}
+async function retryProfile(user){if(profile||auth.currentUser!==user)return;try{await loadProfile(user)}catch(e){if(offlineError(e))setTimeout(()=>retryProfile(user),30000)}}
+async function loadProfile(user){
+  const snap=await withTimeout(getDoc(doc(db,'orgs',ORG,'members',user.uid)),8000);
+  if(!snap.exists()||snap.data().active!==true||snap.data().role!=='seller'){await signOut(auth);status('Esta cuenta no tiene un perfil de vendedor activo.','error');return}
+  await withTimeout(requirePreparedSellerMode(),8000);
+  profile={uid:user.uid,email:user.email||'',...snap.data()};
+  try{localStorage.setItem(PROFILE_KEY(user.uid),JSON.stringify(profile))}catch(_){}
+  await activate();
+}
 onAuthStateChanged(auth,async user=>{
  if(!user){if(!profile)status('Ingresa con tu correo y clave.');return}
  if(profile)return;
- try{
-  const snap=await getDoc(doc(db,'orgs',ORG,'members',user.uid));
-  if(!snap.exists()||snap.data().active!==true||snap.data().role!=='seller'){await signOut(auth);status('Esta cuenta no tiene un perfil de vendedor activo.','error');return}
-  await requirePreparedSellerMode();
-  profile={uid:user.uid,email:user.email||'',...snap.data()};
-  await activate();
- }catch(error){status(error.message||'No se pudo validar el perfil vendedor.','error');await signOut(auth)}
+ try{await loadProfile(user)}
+ catch(error){if(offlineError(error)){await startOffline(user);return}status(error.message||'No se pudo validar el perfil vendedor.','error');await signOut(auth)}
 });
-
 // ===== Pedidos de mis clientes desde el catálogo web =====
 // Los usa la pestaña "📒 Catálogo" (vendedor-catalogo.js) para listar y cargar pedidos en la venta.
 const nrmS=v=>String(v??'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
@@ -667,3 +682,5 @@ window.zipperSellerOrders={
   return true;
  }
 };
+// Cuando llegan las fotos o las unidades por display, se redibuja el carrito (antes la foto quedaba sin aparecer).
+window.zipperProductPhotos?.onChange(()=>{try{if(profile)renderSale()}catch(_){}});
