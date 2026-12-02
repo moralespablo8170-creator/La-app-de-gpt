@@ -10,9 +10,9 @@
   try{const c=JSON.parse(localStorage.getItem(CACHE)||'null');if(c&&c.byProduct){byProduct=c.byProduct;loaded=true}}catch(_){}
   function build(pub){
     const map={};const photos=pub?.photos||{};
-    Object.entries(pub?.links||{}).forEach(([key,pid])=>{if(!pid||pid==='none'||map[pid])return;const ph=photos[key];if(ph==='none')return;map[String(pid)]={key,custom:!!ph,remedio:/^rem-/.test(key)}});
+    Object.entries(pub?.links||{}).forEach(([key,pid])=>{if(!pid||pid==='none'||map[pid])return;const ph=photos[key];if(ph==='none')return;map[String(pid)]={key,custom:!!ph,ver:ph||0,remedio:/^rem-/.test(key)}});
     // Remedios sin foto propia usan la imagen común de farmacia.
-    (pub?.extra||[]).forEach(x=>{if(!x?.productId||map[x.productId])return;const ph=photos[x.key];if(ph&&ph!=='none')map[String(x.productId)]={key:x.key,custom:true};else if(x.section==='Remedios'&&ph!=='none')map[String(x.productId)]={key:x.key,custom:false,remedio:true}});
+    (pub?.extra||[]).forEach(x=>{if(!x?.productId||map[x.productId])return;const ph=photos[x.key];if(ph&&ph!=='none')map[String(x.productId)]={key:x.key,custom:true,ver:ph};else if(x.section==='Remedios'&&ph!=='none')map[String(x.productId)]={key:x.key,custom:false,remedio:true}});
     return map;
   }
   async function load(){
@@ -22,19 +22,32 @@
       byProduct=build(pub);loaded=true;
       try{localStorage.setItem(CACHE,JSON.stringify({byProduct,at:Date.now()}))}catch(_){}
       listeners.forEach(fn=>{try{fn()}catch(_){}});
+      Object.values(byProduct).forEach(h=>{if(h.custom&&!custom[h.key])loadCustom(h.key,h.ver)});
     }catch(_){}
   }
-  async function loadCustom(key){
-    if(custom[key]!==undefined)return;custom[key]='';
-    try{const r=await fetch(API+'foto-'+String(key).toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,80)+'?key='+KEY);if(!r.ok)return;const j=await r.json();custom[key]=j.fields?.data?.stringValue||'';
-      if(custom[key])document.querySelectorAll('img[data-photo-key="'+key+'"]').forEach(img=>{img.src=custom[key];img.style.visibility=''})}catch(_){}
+  // Fotos propias (las que tomaste tú): se guardan en el teléfono (almacén aparte, no ocupa el espacio de los datos)
+  // y se piden a internet solo si no están o si cambiaste la foto. Si una descarga falla, se reintenta más tarde.
+  const PHOTO_STORE='zipper-fotos';let notifyTimer=null;
+  function notify(){clearTimeout(notifyTimer);notifyTimer=setTimeout(()=>listeners.forEach(fn=>{try{fn()}catch(_){}}),150)}
+  function storeReq(key,ver){return new Request(location.origin+'/__zipper-foto/'+encodeURIComponent(key)+'?v='+encodeURIComponent(ver||0))}
+  function show(key){if(custom[key])document.querySelectorAll('img[data-photo-key="'+key+'"]').forEach(img=>{img.src=custom[key];img.style.visibility=''});notify()}
+  async function loadCustom(key,ver){
+    if(custom[key]||loadCustom.busy?.[key])return;(loadCustom.busy=loadCustom.busy||{})[key]=true;
+    try{
+      let store=null;try{store=window.caches?await caches.open(PHOTO_STORE):null}catch(_){}
+      if(store){const hit=await store.match(storeReq(key,ver));if(hit){custom[key]=await hit.text();if(custom[key]){show(key);return}}}
+      const r=await fetch(API+'foto-'+String(key).toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,80)+'?key='+KEY);if(!r.ok)return;
+      const j=await r.json();const data=j.fields?.data?.stringValue||'';if(!data)return;
+      custom[key]=data;show(key);
+      if(store){try{(await store.keys()).forEach(k=>{if(k.url.includes('/__zipper-foto/'+encodeURIComponent(key)+'?'))store.delete(k)});await store.put(storeReq(key,ver),new Response(data))}catch(_){}}
+    }catch(_){}finally{delete loadCustom.busy[key]}
   }
   // URL de la foto del producto (o '' si no tiene).
   function url(p){
     if(!p)return '';
     const hit=byProduct[String(p.id)]||(p.baseProductId!=null?byProduct[String(p.baseProductId)]:null);
     if(!hit)return '';
-    if(hit.custom){loadCustom(hit.key);return custom[hit.key]||''}
+    if(hit.custom){if(!custom[hit.key])loadCustom(hit.key,hit.ver);return custom[hit.key]||''}
     if(hit.remedio)return 'catalogo/img/remedios.jpg';
     return 'catalogo/img/'+hit.key+'.jpg';
   }
