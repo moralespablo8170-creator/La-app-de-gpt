@@ -7,7 +7,7 @@ import {
 import {
   initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, collection, query, where, getDocs, onSnapshot, setDoc,
-  runTransaction, serverTimestamp, updateDoc, increment, deleteDoc
+  runTransaction, serverTimestamp, updateDoc, increment, deleteDoc, terminate, clearIndexedDbPersistence
 } from 'firebase/firestore';
 
 // App del vendedor con el formato de la simulación: pestañas "Mi ruta" y "Clientes",
@@ -40,11 +40,18 @@ function status(message,state=''){
  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.add('fade'),state==='error'?7000:3500);
 }
 function clearSellerLocalData(uid){const keyPrefix='zipperSeller_'+uid+'_';Object.keys(localStorage).filter(key=>key.startsWith(keyPrefix)).forEach(key=>localStorage.removeItem(key))}
+// Vendedor desactivado: se borra TODO lo suyo de este teléfono (datos, ingreso sin internet, perfil y la copia de Firebase),
+// así su clave deja de servir también sin internet y no quedan clientes guardados para copiar.
+function wipeRevokedSeller(uid){
+ if(!uid)return;clearSellerLocalData(uid);
+ Object.keys(localStorage).forEach(k=>{if(k==='zipperSellerProfile_'+uid||k==='zipperSellerLastOk_'+uid)localStorage.removeItem(k);else if(k.startsWith('zipperSellerOfflineLogin_')){try{if(JSON.parse(localStorage.getItem(k)||'{}').uid===uid)localStorage.removeItem(k)}catch(_){}}});
+ terminate(db).then(()=>clearIndexedDbPersistence(db)).catch(e=>console.warn('No se pudo borrar la copia local de Firebase.',e));
+}
 function showApp(on){$('sellerLogin').classList.toggle('hide',on);$('sellerApp').classList.toggle('hide',!on);$('sellerNav').classList.toggle('hide',!on);$('sellerLogout').classList.toggle('hide',!on)}
 function lockRevokedSeller(){
  const uid=profile?.uid||auth.currentUser?.uid;
  unsubs.forEach(fn=>{try{fn()}catch(_){}});unsubs=[];
- if(uid)clearSellerLocalData(uid);
+ if(uid)wipeRevokedSeller(uid);
  profile=null;clients=[];products=[];sales=[];visits=[];selectedClient=null;cart=[];session=null;
  showApp(false);$('sellerLoginButton').disabled=false;
  status('El dueño desactivó este perfil. La sesión se cerró.','error');
@@ -229,6 +236,11 @@ async function requirePreparedSellerMode(){
 // si el correo y la clave coinciden con esa huella, el vendedor entra y trabaja con lo guardado. La clave queda
 // solo en memoria mientras la app está abierta, para volver a conectarse sola cuando llegue el internet y enviar las ventas.
 let offlineMode=false,offlinePassword='';
+// Sin internet se puede entrar hasta 2 días después de la última vez que el servidor confirmó que el vendedor
+// sigue activo. Así, un vendedor desactivado que no se conecta no puede seguir usando la app indefinidamente.
+const OFFLINE_DAYS=2,LAST_OK_KEY=uid=>'zipperSellerLastOk_'+uid;
+const markServerOk=uid=>{try{localStorage.setItem(LAST_OK_KEY(uid),String(Date.now()))}catch(_){}};
+const offlineAllowed=uid=>{const t=Number(localStorage.getItem(LAST_OK_KEY(uid))||0);return t>0&&Date.now()-t<OFFLINE_DAYS*86400000};
 const OFFLINE_LOGIN_KEY=email=>'zipperSellerOfflineLogin_'+String(email||'').trim().toLowerCase();
 const b64=buf=>btoa(String.fromCharCode(...new Uint8Array(buf)));
 async function pwHash(password,saltB64){const salt=Uint8Array.from(atob(saltB64),c=>c.charCodeAt(0));const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);return b64(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:150000,hash:'SHA-256'},key,256))}
@@ -238,6 +250,7 @@ async function offlineSignIn(email,password){
  if(!saved)return 'Sin internet. Para poder entrar sin internet, primero debes entrar una vez CON internet en este teléfono.';
  if(await pwHash(password,saved.salt)!==saved.hash)return 'Sin internet: el correo o la clave no coinciden con los que usaste la última vez en este teléfono.';
  const prof=JSON.parse(localStorage.getItem(PROFILE_KEY(saved.uid))||'null');if(!prof)return 'Sin internet: falta tu perfil guardado. Entra una vez con internet.';
+ if(!offlineAllowed(saved.uid))return 'Llevas más de '+OFFLINE_DAYS+' días sin conectarte. Conéctate a internet para seguir usando la app.';
  profile=prof;offlineMode=true;offlinePassword=password;$('sellerPassword').value='';
  await activate();status('📴 Sin internet · trabajando con lo guardado en este teléfono. Las ventas se envían solas al volver la señal.','warn');return '';
 }
@@ -262,9 +275,9 @@ async function signIn(){
   const result=await signInWithEmailAndPassword(auth,$('sellerEmail').value.trim(),$('sellerPassword').value);
   const member=await getDoc(doc(db,'orgs',ORG,'members',result.user.uid));
   const data=member.exists()?member.data():null;
-  if(!data||data.active!==true||data.role!=='seller'){await signOut(auth);throw new Error('Esta cuenta no tiene un perfil de vendedor activo. Pide al dueño que revise su acceso.')}
+  if(!data||data.active!==true||data.role!=='seller'){wipeRevokedSeller(result.user.uid);await signOut(auth);throw new Error('Esta cuenta no tiene un perfil de vendedor activo. Pide al dueño que revise su acceso.')}
   await requirePreparedSellerMode();
-  profile={uid:result.user.uid,email:result.user.email||'',...data};offlineMode=false;offlinePassword='';
+  profile={uid:result.user.uid,email:result.user.email||'',...data};offlineMode=false;offlinePassword='';markServerOk(profile.uid);
   await saveOfflineLogin(typedEmail,typedPassword,profile);
   $('sellerPassword').value='';
   await activate();
@@ -308,7 +321,7 @@ async function activate(){
 function saveSessionLocal(){try{localStorage.setItem(prefix()+'session',JSON.stringify(session))}catch(_){}}
 function watchCloud(){
  unsubs.forEach(fn=>{try{fn()}catch(_){}});unsubs=[];
- unsubs.push(onSnapshot(doc(db,'orgs',ORG,'members',profile.uid),snap=>{if(snap.metadata.fromCache)return;const m=snap.exists()?snap.data():null;if(!m||m.active!==true||m.role!=='seller')lockRevokedSeller()},error=>console.warn('No se pudo revisar el estado del perfil vendedor.',error)));
+ unsubs.push(onSnapshot(doc(db,'orgs',ORG,'members',profile.uid),snap=>{if(snap.metadata.fromCache)return;const m=snap.exists()?snap.data():null;if(m&&m.active===true&&m.role==='seller')markServerOk(profile.uid);if(!m||m.active!==true||m.role!=='seller')lockRevokedSeller()},error=>console.warn('No se pudo revisar el estado del perfil vendedor.',error)));
  const watch=(q,kind)=>unsubs.push(onSnapshot(q,snap=>{const rows=snap.docs.map(d=>({id:d.id,...d.data()}));if(kind==='clients')clients=rows;else if(kind==='products')products=rows;else if(kind==='sales')sales=rows;else if(kind==='visits')visits=rows;cacheWrite(kind,rows);if(kind==='clients')renderRouteDays();render()},error=>{console.error(error);if(kind!=='visits')status('No se pudo actualizar '+kind+'. Los datos guardados en este teléfono siguen disponibles.','warn')}));
  watch(query(collection(db,'orgs',ORG,'clients'),where('assignedSellerUids','array-contains',profile.uid)),'clients');
  watch(query(collection(db,'orgs',ORG,'products'),where('sellerVisible','==',true)),'products');
@@ -683,14 +696,15 @@ const PROFILE_KEY=uid=>'zipperSellerProfile_'+uid;
 async function startOffline(user){
  const saved=JSON.parse(localStorage.getItem(PROFILE_KEY(user.uid))||'null');
  if(!saved||saved.uid!==user.uid){status('Sin internet: la primera vez debes entrar con internet.','error');setTimeout(()=>retryProfile(user),30000);return}
+ if(!offlineAllowed(user.uid)){status('Llevas más de '+OFFLINE_DAYS+' días sin conectarte. Conéctate a internet para seguir usando la app.','error');setTimeout(()=>retryProfile(user),30000);return}
  profile=saved;await activate();status('Sin internet · trabajando con lo guardado en este teléfono. Las ventas se envían solas al volver la señal.','warn');
 }
 async function retryProfile(user){if(profile||auth.currentUser!==user)return;try{await loadProfile(user)}catch(e){if(offlineError(e))setTimeout(()=>retryProfile(user),30000)}}
 async function loadProfile(user){
   const snap=await withTimeout(getDoc(doc(db,'orgs',ORG,'members',user.uid)),8000);
-  if(!snap.exists()||snap.data().active!==true||snap.data().role!=='seller'){await signOut(auth);status('Esta cuenta no tiene un perfil de vendedor activo.','error');return}
+  if(!snap.exists()||snap.data().active!==true||snap.data().role!=='seller'){if(!snap.metadata.fromCache)wipeRevokedSeller(user.uid);await signOut(auth);status('Esta cuenta no tiene un perfil de vendedor activo.','error');return}
   await withTimeout(requirePreparedSellerMode(),8000);
-  profile={uid:user.uid,email:user.email||'',...snap.data()};
+  profile={uid:user.uid,email:user.email||'',...snap.data()};if(!snap.metadata.fromCache)markServerOk(user.uid);
   try{localStorage.setItem(PROFILE_KEY(user.uid),JSON.stringify(profile))}catch(_){}
   await activate();
 }

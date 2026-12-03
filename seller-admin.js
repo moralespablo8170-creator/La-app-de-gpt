@@ -537,10 +537,10 @@ async function toggleSeller(uid){
  if(!owner||navigator.onLine===false){status('Necesitas la cuenta propietaria y conexión para cambiar el acceso.','error');return}
  const seller=[...sellers,...drivers].find(item=>item.uid===uid);if(!seller)return;
  const nextActive=seller.active!==true;
- if(!nextActive&&!window.confirm('¿Desactivar el acceso de '+(seller.displayName||seller.email||uid)+'?'))return;
+ if(!nextActive&&!window.confirm('¿Desactivar el acceso de '+(seller.displayName||seller.email||uid)+'?\n\nSu clave deja de funcionar y su app borra todo al recibir el cambio. Sus clientes quedan guardados en tu app y puedes traspasarlos después a otro vendedor.'))return;
  try{
   await updateDoc(doc(db,'orgs',ORG,'members',uid),{active:nextActive,updatedAt:new Date().toISOString()});
-  status(nextActive?'Vendedor activado. Ya puede ingresar con su correo y clave.':'Acceso desactivado. El vendedor ya no puede ver ni registrar datos; su app se cierra al recibir el cambio.','ok');
+  status(nextActive?'Vendedor activado. Ya puede ingresar con su correo y clave.':'Acceso desactivado. Ya no puede ver ni registrar datos; su app borra todo al recibir el cambio. Sus clientes siguen guardados: traspásalos cuando quieras desde 🔑 Acceso.','ok');
   await refresh();
  }catch(error){console.error(error);status(error.message||'No se pudo cambiar el acceso.','error')}
 }
