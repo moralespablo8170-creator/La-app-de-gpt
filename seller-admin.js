@@ -34,7 +34,7 @@ function chosenSales(){const date=$('adminDate').value;return sales.filter(s=>ro
 function chosenVisits(){const date=$('adminDate').value;return visits.filter(v=>rowDate(v,'visits')===date&&(!selectedSellerId||v.sellerUid===selectedSellerId))}
 function chosenCash(){const date=$('adminDate').value;return cash.filter(v=>rowDate(v,'cash')===date&&(!selectedSellerId||v.sellerUid===selectedSellerId))}
 function sessionFor(uid){const date=$('adminDate').value;return sessions.find(s=>s.sellerUid===uid&&rowDate(s,'sessions')===date)||null}
-function sellerLabel(uid){const s=sellers.find(x=>x.uid===uid);return s?.displayName||s?.email||uid||''}
+function sellerLabel(uid){const s=sellers.find(x=>x.uid===uid)||(typeof archivedMembers!=='undefined'?archivedMembers.find(x=>x.uid===uid):null);return s?.displayName||s?.email||uid||''}
 function dateKey(value){
  if(value&&typeof value.toDate==='function')value=value.toDate();
  if(value instanceof Date)return new Date(value.getTime()-value.getTimezoneOffset()*60000).toISOString().slice(0,10);
@@ -183,12 +183,13 @@ function render(){
   return '<article class="admin-row" style="background:'+(selected&&openPanel?'#eef2ff':'white')+'"><strong>'+safe(s.displayName||s.email||'Vendedor')+(active?'':' · desactivado')+'</strong><small>'+(session?.status==='open'?'🟢 Jornada abierta':session?.status==='closed'?'⚪ Jornada cerrada':'Sin jornada')+' · '+daySales.length+' ventas · '+money(daySales.reduce((n,x)=>n+Number(x.total||0),0))+(waiting?' · ⏳ '+waiting+' por entregar':'')+'</small><div class="seller-card-tabs">'+tab('day','📅 Día')+tab('comp','💰 Sueldo')+tab('access','🔑 Acceso')+'</div><div class="seller-slot" data-slot="'+safe(s.uid)+'"></div></article>';
  }).join(''):'<p class="admin-muted">Aún no hay vendedores. Créalos abajo.</p>';
  if(!team.length){const nb=document.getElementById('newSellerBox');if(nb)nb.open=true}
+ renderArchived();renderClientsAudit();
  document.querySelectorAll('[data-panel]').forEach(b=>b.onclick=()=>{const same=selectedSellerId===b.dataset.uid&&openPanel===b.dataset.panel;selectedSellerId=b.dataset.uid;openPanel=same?'':b.dataset.panel;if($('compSeller'))$('compSeller').value=selectedSellerId;render();if(openPanel)setTimeout(()=>document.querySelector('[data-slot="'+CSS.escape(selectedSellerId)+'"]')?.scrollIntoView({behavior:'smooth',block:'start'}),50)});
  const slot=openPanel&&document.querySelector('[data-slot="'+CSS.escape(selectedSellerId||'')+'"]');
  if(slot){const id={day:'panelDay',comp:'panelComp',access:'panelAccess',driver:'panelDriver'}[openPanel],el=document.getElementById(id);if(el){el.classList.remove('admin-hidden');slot.appendChild(el)}
   if(openPanel==='driver'){renderDriverPanel();clearInterval(driverTimer);driverTimer=setInterval(()=>{if(openPanel==='driver'&&document.visibilityState==='visible')refresh()},60000)}else clearInterval(driverTimer);
-  if(openPanel==='access'){const x=team.find(v=>v.uid===selectedSellerId),active=x?.active===true;$('accessBody').innerHTML='<p class="admin-muted">Correo: <b>'+safe(x?.email||'sin correo')+'</b> · '+(active?'acceso activo':'acceso desactivado')+'</p>'+(x?.email?'<button type="button" class="admin-btn" id="accWa">📲 Enviar acceso por WhatsApp</button><button type="button" class="admin-btn secondary" id="accReset">📧 Enviarle correo para cambiar clave</button>':'')+'<button type="button" class="admin-btn secondary" id="accEdit">✏️ Editar nombre o correo</button><button type="button" class="admin-btn secondary" id="accToggle">'+(active?'⛔ Desactivar a este vendedor':'✅ Activar a este vendedor')+'</button>'+(x?.role==='seller'?'<button type="button" class="admin-btn secondary" id="accTransfer">🔁 Traspasar sus clientes a otro vendedor ('+clientsOfSeller(x.uid).length+')</button>':'');
-   if($('accWa'))$('accWa').onclick=()=>shareSellerAccess(x.displayName,x.email,'',x.role);if($('accReset'))$('accReset').onclick=()=>sendSellerReset(x.uid);$('accToggle').onclick=()=>toggleSeller(x.uid);$('accEdit').onclick=()=>openMemberEdit(x);if($('accTransfer'))$('accTransfer').onclick=()=>openTransfer(x)}
+  if(openPanel==='access'){const x=team.find(v=>v.uid===selectedSellerId),active=x?.active===true;$('accessBody').innerHTML='<p class="admin-muted">Correo: <b>'+safe(x?.email||'sin correo')+'</b> · '+(active?'acceso activo':'acceso desactivado')+'</p>'+(x?.email?'<button type="button" class="admin-btn" id="accWa">📲 Enviar acceso por WhatsApp</button><button type="button" class="admin-btn secondary" id="accReset">📧 Enviarle correo para cambiar clave</button>':'')+'<button type="button" class="admin-btn secondary" id="accEdit">✏️ Editar nombre o correo</button><button type="button" class="admin-btn secondary" id="accToggle">'+(active?'⛔ Desactivar a este vendedor':'✅ Activar a este vendedor')+'</button>'+(x?.role==='seller'?'<button type="button" class="admin-btn secondary" id="accTransfer">🔁 Traspasar sus clientes a otro vendedor ('+clientsOfSeller(x.uid).length+')</button>':'')+(x&&!active?'<button type="button" class="admin-btn secondary" id="accArchive" style="color:#991b1b">🗑️ Eliminar de mi equipo</button>':'');
+   if($('accWa'))$('accWa').onclick=()=>shareSellerAccess(x.displayName,x.email,'',x.role);if($('accReset'))$('accReset').onclick=()=>sendSellerReset(x.uid);$('accToggle').onclick=()=>toggleSeller(x.uid);$('accEdit').onclick=()=>openMemberEdit(x);if($('accTransfer'))$('accTransfer').onclick=()=>openTransfer(x);if($('accArchive'))$('accArchive').onclick=()=>archiveMember(x)}
  }
  const seller=sellers.find(s=>s.uid===selectedSellerId),session=seller?sessionFor(seller.uid):null;
  $('adminDetailTitle').textContent=seller?'Detalle de '+(seller.displayName||seller.email||'vendedor'):'Detalle diario · todos los vendedores';
@@ -260,7 +261,7 @@ async function refresh(){
    console.warn('Control de vendedores: lectura fallida en '+name,result.reason);
    return [name,null];
   }));
-  if(docs.members!==null){sellers=docs.members.map(d=>({uid:d.id,...d.data()})).filter(x=>x.role==='seller'&&!x.replacedBy);drivers=docs.members.map(d=>({uid:d.id,...d.data()})).filter(x=>x.role==='driver'&&!x.replacedBy)}
+  if(docs.members!==null){const all=docs.members.map(d=>({uid:d.id,...d.data()}));sellers=all.filter(x=>x.role==='seller'&&!x.replacedBy&&!x.archived);drivers=all.filter(x=>x.role==='driver'&&!x.replacedBy&&!x.archived);archivedMembers=all.filter(x=>x.archived&&x.role!=='owner')}
   if(docs.driverSessions!==null)driverSessions=docs.driverSessions.map(d=>({id:d.id,...d.data()}));
   loadOffice();
   hideRemediesFromSellers().catch(e=>console.warn('Remedios:',e));
@@ -412,6 +413,78 @@ function attachEmailCheck(input){
  input.addEventListener('input',paint);paint();
 }
 // ===== Editar nombre o correo de un vendedor / repartidor =====
+// ===== Eliminar vendedor (de la lista) =====
+// En el plan gratuito no se puede borrar la cuenta de otra persona desde el navegador, y su historial de ventas
+// debe quedar. "Eliminar" lo saca de la lista y lo deja sin acceso para siempre (se puede restaurar).
+let archivedMembers=[];
+async function archiveMember(x){
+ const n=clientsOfSeller(x.uid).length,name=x.displayName||x.email||'este vendedor';
+ if(x.active===true){status('Primero desactiva el acceso de '+name+'.','error');return}
+ if(n){status(name+' todavía tiene '+n+' clientes asignados: traspásalos primero con "🔁 Traspasar sus clientes".','error');return}
+ if(!window.confirm('¿Eliminar a '+name+' de tu equipo?\n\nNo podrá volver a entrar. Su historial de ventas queda guardado en los reportes.'))return;
+ try{await updateDoc(doc(db,'orgs',ORG,'members',x.uid),{active:false,archived:true,archivedAt:new Date().toISOString(),updatedAt:new Date().toISOString()});selectedSellerId=null;openPanel='';status(name+' eliminado de la lista.','ok');await refresh()}
+ catch(error){console.error(error);status('No se pudo eliminar: '+(error.message||error),'error')}
+}
+async function restoreMember(uid){
+ try{await updateDoc(doc(db,'orgs',ORG,'members',uid),{archived:false,updatedAt:new Date().toISOString()});status('Vendedor restaurado (sigue desactivado hasta que lo actives).','ok');await refresh()}
+ catch(error){status('No se pudo restaurar: '+(error.message||error),'error')}
+}
+function renderArchived(){
+ const box=document.getElementById('archivedBox');if(!box)return;
+ box.classList.toggle('admin-hidden',!archivedMembers.length);
+ box.innerHTML='<summary>🗑️ Vendedores eliminados ('+archivedMembers.length+')</summary>'+archivedMembers.map(m=>'<article class="admin-row"><strong>'+safe(m.displayName||m.email||'')+'</strong><small>'+safe(m.email||'')+(m.archivedAt?' · eliminado el '+safe(String(m.archivedAt).slice(0,10)):'')+'</small><button type="button" class="admin-btn secondary" data-restore="'+safe(m.uid)+'">Restaurar</button></article>').join('');
+ box.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreMember(b.dataset.restore));
+}
+
+// ===== Clientes de los vendedores (revisión) =====
+// Lista de TODOS los clientes con todos sus datos, filtrable por vendedor, semana, día y texto.
+const AUDIT_DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
+function auditRows(){
+ const sel=$('auSeller').value,week=$('auWeek').value,day=$('auDay').value,q=String($('auSearch').value||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+ const allSellers=[...sellers,...archivedMembers.filter(m=>m.role==='seller')];
+ const rows=[];
+ clients.filter(c=>c&&c.active!==false).forEach(c=>{
+  const uids=[...new Set([...(Array.isArray(c.assignedSellerUids)?c.assignedSellerUids.map(String):[]),...Object.keys(c.sellerRoutes||{})])];
+  const text=[c.name,c.razonSocial,c.rut,c.address,c.comuna,c.phone,c.observations].join(' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  if(q&&!text.includes(q))return;
+  if(sel==='__none'){if(!uids.length)rows.push({c,uid:'',week:'',day:'',pos:999999});return}
+  (uids.length?uids:['']).forEach(uid=>{
+   if(sel&&uid!==sel)return;if(!uid&&sel)return;
+   const routes=c.sellerRoutes?.[uid]||{},weeks=Object.keys(routes).filter(w=>routes[w]?.day);
+   const list=weeks.length?weeks.map(w=>({week:w,day:routes[w].day,pos:Number(routes[w].position)||999999})):[{week:'',day:'',pos:999999}];
+   list.forEach(r=>{if(week&&r.week!==week)return;if(day&&r.day!==day)return;rows.push({c,uid,...r})});
+  });
+ });
+ const sName=uid=>{const s=allSellers.find(x=>x.uid===uid);return s?(s.displayName||s.email||uid):(uid?'(vendedor borrado)':'Sin vendedor')};
+ rows.forEach(r=>r.seller=sName(r.uid));
+ rows.sort((a,b)=>a.seller.localeCompare(b.seller)||String(a.week).localeCompare(String(b.week))||(AUDIT_DAYS.indexOf(a.day)-AUDIT_DAYS.indexOf(b.day))||(a.pos-b.pos)||String(a.c.name||'').localeCompare(String(b.c.name||'')));
+ return rows;
+}
+function renderClientsAudit(){
+ const box=document.getElementById('clientsAudit');if(!box||!box.open)return;
+ const selEl=$('auSeller'),prev=selEl.value,allSellers=[...sellers,...archivedMembers.filter(m=>m.role==='seller')];
+ selEl.innerHTML='<option value="">Todos los vendedores</option>'+allSellers.map(s=>'<option value="'+safe(s.uid)+'">'+safe(s.displayName||s.email||s.uid)+(s.archived?' (eliminado)':s.active===true?'':' (desactivado)')+'</option>').join('')+'<option value="__none">Sin vendedor asignado</option>';
+ if([...selEl.options].some(o=>o.value===prev))selEl.value=prev;
+ const rows=auditRows(),unique=new Set(rows.map(r=>String(r.c.id))).size;
+ $('auCount').textContent=unique+' clientes'+(rows.length!==unique?' · '+rows.length+' rutas':'');
+ const salesOf=(cid,uid)=>sales.filter(s=>String(s.clienteId)===String(cid)&&(!uid||s.sellerUid===uid));
+ $('auList').innerHTML=rows.length?rows.slice(0,400).map(r=>{const c=r.c,ss=salesOf(c.id,r.uid),last=ss.map(s=>rowDate(s,'sales')).sort().pop(),ph=String(c.phone||'').replace(/\D/g,'');
+  return '<article class="admin-row au-row"><strong>'+safe(c.name||'Cliente')+'</strong>'
+   +'<small>👤 '+safe(r.seller)+(r.day?' · Semana '+safe(r.week)+' · '+safe(r.day)+(r.pos<999999?' · #'+r.pos:''):' · sin día de ruta')+'</small>'
+   +'<small>'+(c.razonSocial?'🏢 '+safe(c.razonSocial)+' · ':'')+(c.rut?'RUT '+safe(c.rut):'sin RUT')+'</small>'
+   +'<small>📍 '+safe(c.address||'sin dirección')+(c.comuna?', '+safe(c.comuna):'')+'</small>'
+   +(ph?'<small>📞 <a href="tel:+'+safe(ph)+'">+'+safe(ph)+'</a> · <a href="https://wa.me/'+safe(ph)+'" target="_blank" rel="noopener">WhatsApp</a></small>':'<small>📞 sin teléfono</small>')
+   +(c.observations?'<small>📝 '+safe(c.observations)+'</small>':'')
+   +(c.createdBySellerName||c.createdBySeller?'<small>➕ Creado por '+safe(c.createdBySellerName||sellerLabel(c.createdBySeller))+'</small>':'')
+   +'<small>🧾 '+(ss.length?ss.length+' ventas'+(r.uid?' de este vendedor':'')+' · '+money(ss.reduce((n,s)=>n+Number(s.total||0),0))+(last?' · última '+safe(last):''):'sin ventas registradas')+'</small></article>'}).join('')+(rows.length>400?'<p class="admin-muted">Mostrando 400 de '+rows.length+'. Usa los filtros para acotar.</p>':''):'<p class="admin-muted">No hay clientes con esos filtros.</p>';
+}
+function downloadClientsAudit(){
+ const rows=auditRows(),esc=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
+ const head=['Vendedor','Semana','Día','Orden','Cliente','Razón social','RUT','Teléfono','Dirección','Comuna','Observaciones','Creado por'];
+ const lines=[head.join(';')].concat(rows.map(r=>[r.seller,r.week,r.day,r.pos<999999?r.pos:'',r.c.name,r.c.razonSocial,r.c.rut,r.c.phone,r.c.address,r.c.comuna,r.c.observations,r.c.createdBySellerName||''].map(esc).join(';')));
+ const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);a.download='clientes-vendedores-'+localDate()+'.csv';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
 // ===== Traspasar clientes de un vendedor a otro =====
 // Pasa TODOS los clientes del vendedor (también los que él creó), con los mismos días y orden de ruta.
 // Si se marca, al vendedor anterior se le quitan. Los datos del cliente y su historial no cambian.
@@ -573,6 +646,7 @@ async function logout(){await signOut(auth);owner=null;sellers=[];sessions=[];sa
 $('adminLoginButton').onclick=login;$('adminLogout').onclick=logout;$('adminDate').onchange=render;$('reportPeriod').onchange=render;$('reportReference').onchange=render;$('commissionMonth').onchange=()=>{renderCompForm();renderCompResults()};$('compSeller').onchange=renderCompForm;$('compAddTier').onclick=()=>{const tiers=readCompTiers();tiers.push({threshold:'',ratePct:''});renderCompTiers(tiers)};$('compMode').onchange=renderCompSim;$('compSimSales').oninput=renderCompSim;$('compBaseSalary').oninput=renderCompSim;$('compSave').onclick=saveCompensation;$('officeSave').onclick=saveOffice;$('driverDate').onchange=renderDriverPanel;$('sellerCreateAccount').onclick=createSellerAccount;updateSellerCreationState();
 $('catalogBackupConfirm').onchange=refreshCatalogPrepState;
 $('catalogPrepareButton').onclick=prepareCatalog;
+['auSeller','auWeek','auDay'].forEach(id=>{const el=document.getElementById(id);if(el)el.onchange=renderClientsAudit});{const el=document.getElementById('auSearch');if(el)el.oninput=renderClientsAudit;const box=document.getElementById('clientsAudit');if(box)box.addEventListener('toggle',renderClientsAudit);const dl=document.getElementById('auDownload');if(dl)dl.onclick=downloadClientsAudit}
 if($('sellerModeToggle'))$('sellerModeToggle').onclick=toggleSellerMode;
 onAuthStateChanged(auth,user=>verify(user).catch(error=>{console.error(error);status('No se pudo verificar la cuenta.','error')}));
 attachEmailCheck(document.getElementById('sellerEmail'));
