@@ -187,8 +187,8 @@ function render(){
  const slot=openPanel&&document.querySelector('[data-slot="'+CSS.escape(selectedSellerId||'')+'"]');
  if(slot){const id={day:'panelDay',comp:'panelComp',access:'panelAccess',driver:'panelDriver'}[openPanel],el=document.getElementById(id);if(el){el.classList.remove('admin-hidden');slot.appendChild(el)}
   if(openPanel==='driver'){renderDriverPanel();clearInterval(driverTimer);driverTimer=setInterval(()=>{if(openPanel==='driver'&&document.visibilityState==='visible')refresh()},60000)}else clearInterval(driverTimer);
-  if(openPanel==='access'){const x=team.find(v=>v.uid===selectedSellerId),active=x?.active===true;$('accessBody').innerHTML='<p class="admin-muted">Correo: <b>'+safe(x?.email||'sin correo')+'</b> · '+(active?'acceso activo':'acceso desactivado')+'</p>'+(x?.email?'<button type="button" class="admin-btn" id="accWa">📲 Enviar acceso por WhatsApp</button><button type="button" class="admin-btn secondary" id="accReset">📧 Enviarle correo para cambiar clave</button>':'')+'<button type="button" class="admin-btn secondary" id="accEdit">✏️ Editar nombre o correo</button><button type="button" class="admin-btn secondary" id="accToggle">'+(active?'⛔ Desactivar a este vendedor':'✅ Activar a este vendedor')+'</button>';
-   if($('accWa'))$('accWa').onclick=()=>shareSellerAccess(x.displayName,x.email,'',x.role);if($('accReset'))$('accReset').onclick=()=>sendSellerReset(x.uid);$('accToggle').onclick=()=>toggleSeller(x.uid);$('accEdit').onclick=()=>openMemberEdit(x)}
+  if(openPanel==='access'){const x=team.find(v=>v.uid===selectedSellerId),active=x?.active===true;$('accessBody').innerHTML='<p class="admin-muted">Correo: <b>'+safe(x?.email||'sin correo')+'</b> · '+(active?'acceso activo':'acceso desactivado')+'</p>'+(x?.email?'<button type="button" class="admin-btn" id="accWa">📲 Enviar acceso por WhatsApp</button><button type="button" class="admin-btn secondary" id="accReset">📧 Enviarle correo para cambiar clave</button>':'')+'<button type="button" class="admin-btn secondary" id="accEdit">✏️ Editar nombre o correo</button><button type="button" class="admin-btn secondary" id="accToggle">'+(active?'⛔ Desactivar a este vendedor':'✅ Activar a este vendedor')+'</button>'+(x?.role==='seller'?'<button type="button" class="admin-btn secondary" id="accTransfer">🔁 Traspasar sus clientes a otro vendedor ('+clientsOfSeller(x.uid).length+')</button>':'');
+   if($('accWa'))$('accWa').onclick=()=>shareSellerAccess(x.displayName,x.email,'',x.role);if($('accReset'))$('accReset').onclick=()=>sendSellerReset(x.uid);$('accToggle').onclick=()=>toggleSeller(x.uid);$('accEdit').onclick=()=>openMemberEdit(x);if($('accTransfer'))$('accTransfer').onclick=()=>openTransfer(x)}
  }
  const seller=sellers.find(s=>s.uid===selectedSellerId),session=seller?sessionFor(seller.uid):null;
  $('adminDetailTitle').textContent=seller?'Detalle de '+(seller.displayName||seller.email||'vendedor'):'Detalle diario · todos los vendedores';
@@ -412,6 +412,45 @@ function attachEmailCheck(input){
  input.addEventListener('input',paint);paint();
 }
 // ===== Editar nombre o correo de un vendedor / repartidor =====
+// ===== Traspasar clientes de un vendedor a otro =====
+// Pasa TODOS los clientes del vendedor (también los que él creó), con los mismos días y orden de ruta.
+// Si se marca, al vendedor anterior se le quitan. Los datos del cliente y su historial no cambian.
+function clientsOfSeller(uid){return clients.filter(c=>c&&c.active!==false&&((Array.isArray(c.assignedSellerUids)&&c.assignedSellerUids.map(String).includes(uid))||(c.sellerRoutes&&c.sellerRoutes[uid])))}
+function openTransfer(x){
+ const list=clientsOfSeller(x.uid),others=sellers.filter(v=>v.uid!==x.uid).sort((a,b)=>(b.active===true)-(a.active===true));
+ const body=$('accessBody');
+ if(!list.length){status((x.displayName||'Este vendedor')+' no tiene clientes asignados.','error');return}
+ if(!others.length){status('Primero crea el acceso del vendedor nuevo; después traspasa los clientes.','error');return}
+ const days={};list.forEach(c=>Object.entries(c.sellerRoutes?.[x.uid]||{}).forEach(([w,r])=>{if(r?.day){const k='Semana '+w+' · '+r.day;days[k]=(days[k]||0)+1}}));
+ body.innerHTML='<div class="member-edit"><strong>🔁 Traspasar clientes de '+safe(x.displayName||x.email||'')+'</strong>'
+  +'<p class="admin-muted">'+list.length+' clientes'+(Object.keys(days).length?': '+Object.entries(days).map(([k,n])=>safe(k)+' ('+n+')').join(', '):'')+'. Pasan con los mismos días y el mismo orden de ruta.</p>'
+  +'<label>Pasarlos a<select id="trTo">'+others.map(v=>'<option value="'+safe(v.uid)+'">'+safe(v.displayName||v.email||v.uid)+(v.active===true?'':' (desactivado)')+'</option>').join('')+'</select></label>'
+  +'<label style="display:flex;gap:8px;align-items:center;font-weight:600"><input id="trRemove" type="checkbox" checked style="width:auto;min-height:0"> Quitárselos a '+safe(x.displayName||'este vendedor')+'</label>'
+  +'<button type="button" class="admin-btn" id="trGo">Traspasar '+list.length+' clientes</button><button type="button" class="admin-btn secondary" id="trCancel">Cancelar</button></div>';
+ $('trCancel').onclick=()=>render();
+ $('trGo').onclick=()=>transferClients(x,$('trTo').value,$('trRemove').checked);
+}
+async function transferClients(from,toUid,remove){
+ const to=sellers.find(v=>v.uid===toUid);if(!to||toUid===from.uid){status('Elige el vendedor que recibe los clientes.','error');return}
+ const list=clientsOfSeller(from.uid),fromName=from.displayName||from.email||'vendedor',toName=to.displayName||to.email||'vendedor';
+ if(!window.confirm('¿Traspasar '+list.length+' clientes de '+fromName+' a '+toName+'?\n\nPasan con los mismos días y orden de ruta.'+(remove?'\n'+fromName+' dejará de verlos.':'\nLos dos vendedores los verán.')+(to.active===true?'':'\n\n⚠️ '+toName+' está desactivado: no los verá hasta que lo actives.')))return;
+ const btn=$('trGo');if(btn)btn.disabled=true;status('Traspasando clientes…');
+ try{
+  const now=new Date().toISOString(),ops=list.map(c=>{
+   const routes=c.sellerRoutes&&typeof c.sellerRoutes==='object'?JSON.parse(JSON.stringify(c.sellerRoutes)):{};
+   routes[toUid]={...(routes[toUid]||{}),...(routes[from.uid]||{})};
+   if(remove)delete routes[from.uid];
+   let uids=(Array.isArray(c.assignedSellerUids)?c.assignedSellerUids:[]).map(String);
+   if(remove)uids=uids.filter(u=>u!==from.uid);
+   uids=[...new Set([...uids,toUid])];
+   return {id:String(c.id),data:{sellerRoutes:routes,assignedSellerUids:uids,updatedAt:now}};
+  });
+  for(let i=0;i<ops.length;i+=400){const batch=writeBatch(db);ops.slice(i,i+400).forEach(op=>batch.update(doc(db,'orgs',ORG,'clients',op.id),op.data));await batch.commit()}
+  ops.forEach(op=>{const c=clients.find(v=>String(v.id)===op.id);if(c)Object.assign(c,op.data)});
+  status('✅ '+ops.length+' clientes traspasados a '+toName+'.','ok');
+  render();refresh().catch(()=>{});
+ }catch(error){console.error(error);status('No se pudo traspasar: '+(error.message||error),'error');if(btn)btn.disabled=false}
+}
 // El nombre se cambia directo. El correo de acceso no se puede cambiar desde el navegador en el plan gratuito,
 // así que se crea un acceso nuevo con el correo correcto (mismo nombre y tipo de cuenta) y el anterior queda desactivado.
 function memberHasHistory(uid){
