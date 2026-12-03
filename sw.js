@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261202-118';
+const CACHE_NAME = 'zipper-app-pwa-20261202-119';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -55,7 +55,7 @@ const APP_SHELL = [
 // Librerías de Firebase de la app del dueño (11.10.0) y de la app de vendedores (13.1.0).
 const FIREBASE_FILES = ["11.10.0","13.1.0"].flatMap(v => ["app","auth","firestore"].map(n => "https://www.gstatic.com/firebasejs/"+v+"/firebase-"+n+".js"));
 self.addEventListener('install', event => {
-  event.waitUntil((async () => { const cache=await caches.open(CACHE_NAME); await cache.add('./index.html'); await Promise.allSettled(APP_SHELL.filter(url=>url!=='./index.html').map(url=>cache.add(url)));await Promise.allSettled(FIREBASE_FILES.map(url=>cache.add(new Request(url,{mode:'cors'})))); await self.skipWaiting(); })());
+  event.waitUntil((async () => { const cache=await caches.open(CACHE_NAME); const fresh=url=>cache.add(new Request(url,{cache:'reload'})); await fresh('./index.html'); await Promise.allSettled(APP_SHELL.filter(url=>url!=='./index.html').map(fresh));await Promise.allSettled(FIREBASE_FILES.map(url=>cache.add(new Request(url,{mode:'cors'})))); await self.skipWaiting(); })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -94,7 +94,8 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   const isPage = request.mode === 'navigate';
   const network = (async () => {
-    const response = await fetch(request);
+    // Páginas: se pregunta siempre al servidor si hay versión nueva (sin usar la copia de 10 minutos del navegador).
+    const response = isPage ? await fetch(request.url, {cache: 'no-cache', credentials: 'same-origin'}) : await fetch(request);
     if (response.ok) {
       const cache = await caches.open(CACHE_NAME);
       await cache.put(request, response.clone());
