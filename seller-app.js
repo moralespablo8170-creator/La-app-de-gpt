@@ -58,6 +58,7 @@ function lockRevokedSeller(){
  signOut(auth).catch(error=>console.warn('No se pudo completar el cierre de sesión tras desactivar el perfil.',error));
 }
 // Dirección tocable: abre Google Maps con la dirección del cliente (y su comuna).
+function phoneLink(c,fallback){let d=String(c?.phone||'').replace(/\D/g,'');if(d.length===8)d='569'+d;if(d.length===9&&d.startsWith('9'))d='56'+d;const raw=String(c?.phone||'').trim();if(!/^569\d{8}$/.test(d))return safeText(raw||fallback||'');return '<a class="wa-link" href="https://wa.me/'+d+'" target="_blank" rel="noopener">📱 +56 9 '+d.slice(3,7)+' '+d.slice(7)+'</a>'}
 function mapLink(c,fallback){const a=String(c?.address||'').trim();if(!a)return safeText(fallback||'');const q=encodeURIComponent([a,c?.comuna,'Chile'].filter(Boolean).join(', '));return '<a class="map-link" href="https://www.google.com/maps/search/?api=1&query='+q+'" target="_blank" rel="noopener">📍 '+safeText(a)+'</a>'}
 function safeText(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function money(value){return '$'+Math.round(Number(value)||0).toLocaleString('es-CL')}
@@ -99,13 +100,13 @@ const clientSalesAll=id=>[...queueRead(),...sales.filter(x=>!queueRead().some(q=
 function routeFilter(list){const qn=norm($('routeName')?.value||''),qa=norm($('routeAddress')?.value||'');return list.filter(c=>(!qn||norm(c.name).includes(qn))&&(!qa||norm(c.address).includes(qa)))}
 function routeLabelOf(c){const w=routeFor(c,'A')?'A':routeFor(c,'B')?'B':'';return w?'Semana '+w+' · '+routeFor(c,w).day:'Sin día en mi ruta'}
 function pendingRow(c,i,total,open){
- return '<article class="route-client"><div><strong>'+(i+1)+'. '+safeText(c.name)+'</strong><span>'+mapLink(c,'Sin dirección')+'</span><span>'+safeText(routeLabelOf(c))+'</span></div>'+
+ return '<article class="route-client"><div><strong>'+(i+1)+'. '+safeText(c.name)+'</strong><span>'+mapLink(c,'Sin dirección')+'</span>'+(c.phone?'<span>'+phoneLink(c)+'</span>':'')+'<span>'+safeText(routeLabelOf(c))+'</span></div>'+
   '<div class="actions-small"><button class="primary select-client" type="button" data-sale="'+safeText(c.id)+'"'+(open?'':' disabled')+'>🛒 Vender</button><button class="secondary mark-visited" type="button" data-visit="'+safeText(c.id)+'"'+(open?'':' disabled')+'>Visitado</button></div><div class="route-mini"><button class="secondary" type="button" data-up="'+safeText(c.id)+'"'+(i===0?' disabled':'')+'>↑ Subir</button><button class="secondary" type="button" data-down="'+safeText(c.id)+'"'+(i===total-1?' disabled':'')+'>↓ Bajar</button><button class="secondary" type="button" data-move="'+safeText(c.id)+'">📅 Cambiar día</button></div></article>';
 }
 // Visitados: igual que la app del dueño. Modificar/anular solo para ventas de hoy sin entregar.
 function visitedRow(c){
  const list=clientSalesToday(c.id),total=list.reduce((a,x)=>a+Number(x.total||0),0);
- return '<article class="route-client visited-row"><div><strong>'+safeText(c.name)+'</strong><span>'+mapLink(c,'Sin dirección')+'</span><span>'+safeText(routeLabelOf(c))+'</span></div><div class="actions-small"><span class="sale-status-badge '+(list.length?'has-sale':'no-sale')+'">'+(list.length?'VENTA · '+money(total):'VISITADO · SIN VENTA')+'</span>'+
+ return '<article class="route-client visited-row"><div><strong>'+safeText(c.name)+'</strong><span>'+mapLink(c,'Sin dirección')+'</span>'+(c.phone?'<span>'+phoneLink(c)+'</span>':'')+'<span>'+safeText(routeLabelOf(c))+'</span></div><div class="actions-small"><span class="sale-status-badge '+(list.length?'has-sale':'no-sale')+'">'+(list.length?'VENTA · '+money(total):'VISITADO · SIN VENTA')+'</span>'+
   '<button class="primary review-visited" data-review="'+safeText(c.id)+'" type="button">Revisar</button><button class="primary edit-visited-sale" data-reopen="'+safeText(c.id)+'" type="button">Agregar venta</button>'+
   (()=>{const last=list.filter(canChangeSale).sort((a,b)=>String(b.occurredAt||'').localeCompare(String(a.occurredAt||'')))[0];return last?'<button class="secondary" data-modsale="'+safeText(last.id)+'" type="button">✏️ Modificar venta</button><button class="danger" data-annul="'+safeText(last.id)+'" type="button">✖ Anular venta</button>':''})()+'<button class="secondary reprint-last" data-resend="'+safeText(c.id)+'" type="button"'+(list.length?'':' disabled')+'>Reenviar último</button><button class="ghost view-client-sales" data-history="'+safeText(c.id)+'" type="button">Ventas anteriores</button></div></article>';
 }
@@ -170,7 +171,7 @@ function renderSale(){
  const has=!!selectedClient;$('saleEmpty').classList.toggle('hide',has);$('saleCard').classList.toggle('hide',!has);
  if(!has)return;
  const c=selectedClient,r=routeFor(c,'A')||routeFor(c,'B');
- $('cartClientName').textContent=(editingSale?'✏️ Modificando #'+(editingSale.folio||'')+' · ':'')+c.name;$('cartClientMeta').textContent=(c.address||'Sin dirección')+(r?' · '+(routeFor(c,'A')?'Sem A':'Sem B')+' · '+r.day:'');
+ $('cartClientName').textContent=(editingSale?'✏️ Modificando #'+(editingSale.folio||'')+' · ':'')+c.name;$('cartClientMeta').innerHTML=mapLink(c,'Sin dirección')+' · '+phoneLink(c,'Sin teléfono')+(r?' · '+(routeFor(c,'A')?'Sem A':'Sem B')+' · '+safeText(r.day):'');
  // Lo que suele llevar
  // "Lo que suele llevar" desactivado a pedido (quitaba pantalla). Para volver a mostrarlo, quitar el [] y usar suggestedFor(c).
  const sug=[],box=$('cartSuggested');box.classList.toggle('hide',!sug.length);
@@ -221,7 +222,7 @@ function renderClientsTab(){
  let list=clients.filter(c=>(!qn||norm(c.name).includes(qn))&&(!qa||norm(c.address).includes(qa))&&(!fw||routeFor(c,fw))&&(!fd||['A','B'].some(w=>(!fw||w===fw)&&routeFor(c,w)?.day===fd)));
  if(fw&&fd)list=routeList(fw,fd).filter(c=>list.includes(c));else list.sort((a,b)=>String(a.name).localeCompare(String(b.name),'es'));
  $('clientsCount').textContent=String(clients.length);
- $('clientsList').innerHTML=list.length?list.map((c,i)=>'<article class="client-row no-number"><div class="client-details"><strong>'+(fw&&fd?(i+1)+'. ':'')+safeText(c.name)+(c.active===false?' · inactivo':'')+'</strong>'+clientRouteChips(c)+'<span>'+mapLink(c)+'</span><span>Tel: '+safeText(c.phone||'Sin teléfono')+' · RUT: '+safeText(c.rut||'Sin RUT')+'</span>'+((!c.rut||!c.phone||!c.razonSocial||!c.comuna)?'<span class="client-status warn">⚠ Faltan datos: edítalo</span>':'')+'</div><div class="actions-small"><button class="secondary edit-client" type="button" data-edit="'+safeText(c.id)+'">Editar</button><button class="primary client-sale" type="button" data-reopen="'+safeText(c.id)+'">Vender</button></div></article>').join(''):'<p class="muted">'+(clients.length?'Sin resultados.':'Aún no tienes clientes. Crea el primero con "＋ Nuevo cliente".')+'</p>';
+ $('clientsList').innerHTML=list.length?list.map((c,i)=>'<article class="client-row no-number"><div class="client-details"><strong>'+(fw&&fd?(i+1)+'. ':'')+safeText(c.name)+(c.active===false?' · inactivo':'')+'</strong>'+clientRouteChips(c)+'<span>'+mapLink(c)+'</span><span>Tel: '+phoneLink(c,'Sin teléfono')+' · RUT: '+safeText(c.rut||'Sin RUT')+'</span>'+((!c.rut||!c.phone||!c.razonSocial||!c.comuna)?'<span class="client-status warn">⚠ Faltan datos: edítalo</span>':'')+'</div><div class="actions-small"><button class="secondary edit-client" type="button" data-edit="'+safeText(c.id)+'">Editar</button><button class="primary client-sale" type="button" data-reopen="'+safeText(c.id)+'">Vender</button></div></article>').join(''):'<p class="muted">'+(clients.length?'Sin resultados.':'Aún no tienes clientes. Crea el primero con "＋ Nuevo cliente".')+'</p>';
 }
 const TITLES={route:'Inicio',sale:'Vender',clients:'Clientes'};
 function tab(name){currentTab=name;['route','sale','clients'].forEach(t=>$(t+'Tab').classList.toggle('hide',t!==name));$('catalogTab')?.classList.add('hide');$('vcTabBtn')?.classList.remove('active');document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===name||(name==='sale'&&b.dataset.tab==='route')));$('pageTitle').textContent=TITLES[name]||'Zipper Vendedor'}
