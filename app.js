@@ -1175,12 +1175,12 @@ function applyReceiptFormat(){const f='80';$('receiptFormat').value=f;localStora
 let receiptFileFor=null,receiptFilePromise=null;
 function prepareReceiptFile(){if(!preparedReceipt)return null;if(receiptFileFor===preparedReceipt&&receiptFilePromise)return receiptFilePromise;receiptFileFor=preparedReceipt;
  // Se envía el PDF de texto (el que funcionaba bien hasta el 20-11): sale nítido en la térmica y se arma al instante.
- // El PDF con el ticket como imagen (createReceiptPdfFile(true)) quedó sin uso: salía más difuso y demoraba el envío.
+ // (La versión del ticket como imagen se retiró: salía más difusa y demoraba el envío.)
  receiptFilePromise=createReceiptPdfFile();
  receiptFilePromise.catch(()=>{receiptFilePromise=null;receiptFileFor=null});return receiptFilePromise}
 function openReceiptPreview(){if(!preparedReceipt)return;if(typeof File!=='undefined'&&navigator.share)prepareReceiptFile();$('receiptFormat').value=receiptFormat();applyReceiptFormat();$('receiptPrintModal').classList.remove('hidden')}
 function closeReceiptPreview(){$('receiptPrintModal').classList.add('hidden')}
-async function createReceiptPdfFile(asImage){
+async function createReceiptPdfFile(){
  if(!preparedReceipt){alert('Primero selecciona un comprobante.');return}
  {
   const sale=preparedReceipt, pt=72/25.4, width=58, pageW=width*pt, margin=3*pt, usable=pageW-2*margin;
@@ -1225,78 +1225,45 @@ async function createReceiptPdfFile(asImage){
    rows.push({total:true,highlight:true,label:'TOTAL A PAGAR',text:gText,size:fit('TOTAL A PAGAR  '+gText,14,9)});
   }
   const lineH=r=>r.rule?4.5:r.size*1.32;
-  const pageH=margin+rows.reduce((sum,r)=>sum+lineH(r),0)+margin;
-  if(asImage){
-   // Ticket dibujado como imagen de 384 puntos de ancho (58 mm a 203 ppp).
-   const scale=384/pageW, canvas=document.createElement('canvas');
-   canvas.width=384;canvas.height=Math.ceil(pageH*scale);
-   const ctx=canvas.getContext('2d');
-   ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-   ctx.fillStyle='#000';ctx.strokeStyle='#000';ctx.textBaseline='top';
-   const put=(t,size,x,top)=>{ctx.font='bold '+(size*scale).toFixed(1)+'px Helvetica, Arial, sans-serif';ctx.fillText(t,x*scale,top*scale)};
-   let yy=margin;
-   for(const row of rows){
+  // Tickets largos: Fun Print rasteriza en tramos una página muy alta y a veces monta un tramo sobre otro
+  // (líneas encimadas). Por eso el ticket se divide en páginas de ~140 mm, cortando solo entre productos.
+  const maxH=140*pt-2*margin,pages=[];let cur=[],curH=0,block=[],blockH=0;
+  const flush=()=>{if(!block.length)return;if(cur.length&&curH+blockH>maxH){pages.push(cur);cur=[];curH=0}cur.push(...block);curH+=blockH;block=[];blockH=0};
+  for(const r of rows){block.push(r);blockH+=lineH(r);if(r.rule)flush()}
+  flush();if(cur.length)pages.push(cur);
+  const pageStreams=pages.map(pageRows=>{
+   const pageH=margin+pageRows.reduce((sum,r)=>sum+lineH(r),0)+margin;
+   let y=margin, commands=['0.35 w'];
+   const draw=(t,size,x)=>commands.push('BT /F2 '+size.toFixed(2)+' Tf 2 Tr 1 0 0 1 '+x.toFixed(2)+' '+(pageH-y-size).toFixed(2)+' Tm ('+esc(t)+') Tj ET');
+   for(const row of pageRows){
     if(row.rule){
-     const ly=(yy+2.2)*scale;ctx.lineWidth=(row.rule==='dotted'?0.7:0.9)*scale;ctx.setLineDash(row.rule==='dotted'?[1*scale,1.8*scale]:[]);
-     ctx.beginPath();ctx.moveTo(margin*scale,ly);ctx.lineTo((margin+usable)*scale,ly);ctx.stroke();ctx.setLineDash([]);
+     const yy=(pageH-y-2.2).toFixed(2);
+     commands.push((row.rule==='dotted'?'0.7 w [1 1.8] 0 d ':'0.9 w [] 0 d ')+margin.toFixed(2)+' '+yy+' m '+(margin+usable).toFixed(2)+' '+yy+' l S [] 0 d 0.35 w');
     }else if(row.total){
-     if(row.highlight){ctx.fillStyle='#000';ctx.fillRect((margin-1.5)*scale,(yy-1)*scale,(usable+3)*scale,(lineH(row)+1)*scale);ctx.fillStyle='#fff'}
-     put(row.label,row.size,margin,yy);
-     ctx.textAlign='right';put(row.text,row.size,margin+usable,yy);ctx.textAlign='left';
-     ctx.fillStyle='#000';
+     if(row.highlight)commands.push('0 g 0 G '+(margin-1.5).toFixed(2)+' '+(pageH-y-lineH(row)).toFixed(2)+' '+(usable+3).toFixed(2)+' '+(lineH(row)+1).toFixed(2)+' re f 1 g 1 G');
+     draw(row.label,row.size,margin);
+     draw(row.text,row.size,margin+usable-textWidth(row.text,row.size));
+     if(row.highlight)commands.push('0 g 0 G');
     }else{
-     ctx.textAlign=row.align==='right'?'right':row.align==='center'?'center':'left';
-     put(row.text,row.size,row.align==='right'?margin+usable:row.align==='center'?margin+usable/2:margin,yy);
-     ctx.textAlign='left';
+     const w=textWidth(row.text,row.size);
+     const x=row.align==='right'?margin+usable-w:row.align==='center'?margin+(usable-w)/2:margin;
+     draw(row.text,row.size,Math.max(margin,x));
     }
-    yy+=lineH(row);
+    y+=lineH(row);
    }
-   const blob=await new Promise(r=>canvas.toBlob(r,'image/jpeg',0.95));
-   if(!blob)throw new Error('No se pudo crear la imagen del ticket');
-   // Se entrega igual como PDF (Fun Print solo aparece para PDF), pero por dentro es una sola imagen: sin fuentes que dibujar, se procesa al tiro.
-   const jpg=new Uint8Array(await blob.arrayBuffer());
-   const enc=new TextEncoder(), parts=[], offs=[];let len=0;
-   const add=x=>{const b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length};
-   const draw='q '+pageW.toFixed(2)+' 0 0 '+pageH.toFixed(2)+' 0 0 cm /Im0 Do Q\n';
-   add('%PDF-1.4\n');
-   const obj=(n,body)=>{offs[n]=len;add(n+' 0 obj\n');body();add('\nendobj\n')};
-   obj(1,()=>add('<< /Type /Catalog /Pages 2 0 R >>'));
-   obj(2,()=>add('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
-   obj(3,()=>add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageW.toFixed(2)+' '+pageH.toFixed(2)+'] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>'));
-   obj(4,()=>{add('<< /Type /XObject /Subtype /Image /Width '+canvas.width+' /Height '+canvas.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');add(jpg);add('\nendstream')});
-   obj(5,()=>add('<< /Length '+draw.length+' >>\nstream\n'+draw+'endstream'));
-   const xref=len;add('xref\n0 6\n0000000000 65535 f \n');
-   for(let i=1;i<=5;i++)add(String(offs[i]).padStart(10,'0')+' 00000 n \n');
-   add('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF');
-   return new File(parts,'Zipper-ticket-'+String(sale.folio||'venta').replace(/[^a-zA-Z0-9_-]/g,'')+'.pdf',{type:'application/pdf'});
-  }
-  let y=margin, commands=['0.35 w'];
-  const draw=(t,size,x)=>commands.push('BT /F2 '+size.toFixed(2)+' Tf 2 Tr 1 0 0 1 '+x.toFixed(2)+' '+(pageH-y-size).toFixed(2)+' Tm ('+esc(t)+') Tj ET');
-  for(const row of rows){
-   if(row.rule){
-    const yy=(pageH-y-2.2).toFixed(2);
-    commands.push((row.rule==='dotted'?'0.7 w [1 1.8] 0 d ':'0.9 w [] 0 d ')+margin.toFixed(2)+' '+yy+' m '+(margin+usable).toFixed(2)+' '+yy+' l S [] 0 d 0.35 w');
-   }else if(row.total){
-    if(row.highlight)commands.push('0 g 0 G '+(margin-1.5).toFixed(2)+' '+(pageH-y-lineH(row)).toFixed(2)+' '+(usable+3).toFixed(2)+' '+(lineH(row)+1).toFixed(2)+' re f 1 g 1 G');
-    draw(row.label,row.size,margin);
-    draw(row.text,row.size,margin+usable-textWidth(row.text,row.size));
-    if(row.highlight)commands.push('0 g 0 G');
-   }else{
-    const w=textWidth(row.text,row.size);
-    const x=row.align==='right'?margin+usable-w:row.align==='center'?margin+(usable-w)/2:margin;
-    draw(row.text,row.size,Math.max(margin,x));
-   }
-   y+=lineH(row);
-  }
-  const stream=commands.join('\n')+'\n';
+   return {pageH,stream:commands.join('\n')+'\n'};
+  });
+  // Objetos: 1 catálogo, 2 páginas, 3 y 4 fuentes, y luego página + contenido por cada tramo.
   const objects=[
    '<< /Type /Catalog /Pages 2 0 R >>',
-   '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-   '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageW.toFixed(2)+' '+pageH.toFixed(2)+'] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>',
+   '<< /Type /Pages /Kids ['+pageStreams.map((_,i)=>(5+i*2)+' 0 R').join(' ')+'] /Count '+pageStreams.length+' >>',
    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>',
-   '<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream'
+   '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'
   ];
+  pageStreams.forEach((pg,i)=>{
+   objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pageW.toFixed(2)+' '+pg.pageH.toFixed(2)+'] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(6+i*2)+' 0 R >>');
+   objects.push('<< /Length '+pg.stream.length+' >>\nstream\n'+pg.stream+'endstream');
+  });
   let pdf='%PDF-1.4\n', offsets=[0];
   for(let i=0;i<objects.length;i++){offsets.push(pdf.length);pdf+=(i+1)+' 0 obj\n'+objects[i]+'\nendobj\n'}
   const xref=pdf.length;pdf+='xref\n0 '+(objects.length+1)+'\n0000000000 65535 f \n';
