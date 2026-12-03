@@ -12,8 +12,8 @@ const provisioningApp=initializeApp(firebaseConfig,'zipper-seller-provisioning')
 const SELLER_ACCOUNT_CREATION_READY=true;
 const SELLER_ACCESS_SERVER_READY=true;
 // Elementos que ya no están en la página reciben un reemplazo invisible (así las funciones antiguas no fallan).
-const ghosts={};const $=id=>document.getElementById(id)||(ghosts[id]||(ghosts[id]=document.createElement(id==='reportPeriod'||id==='compMode'?'select':'input')));
-let owner=null,sellers=[],sessions=[],sales=[],visits=[],cash=[],clients=[],compensationBySeller={},drivers=[],driverSessions=[],openPanel='',selectedSellerId=null,loading=false;
+const ghosts={};const $=id=>document.getElementById(id)||(ghosts[id]||(ghosts[id]=document.createElement(id==='reportPeriod'||id==='compMode'||id==='compBase'?'select':'input')));
+let owner=null,sellers=[],sessions=[],sales=[],visits=[],cash=[],clients=[],compensationBySeller={},productCostMap=new Map(),drivers=[],driverSessions=[],openPanel='',selectedSellerId=null,loading=false;
 const localDate=()=>{const d=new Date();return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
 const safe=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=value=>'$'+Math.round(Number(value)||0).toLocaleString('es-CL');
@@ -73,10 +73,12 @@ function renderPeriodReport(){
 }
 const digits=v=>{const d=String(v??'').replace(/\D/g,'');return d===''?'':Number(d)};
 const pct=v=>{const t=String(v??'').trim().replace('%','').replace(',','.');return t===''?'':Number(t)};
-function tierText(tiers,i){const t=tiers[i],next=tiers.slice().map(x=>x.threshold).filter(x=>x!==''&&x>t.threshold).sort((a,b)=>a-b)[0];if(t.threshold===''||t.ratePct==='')return 'Completa el monto y el %.';return (next!=null?'De '+money(t.threshold)+' a '+money(next-1):'Desde '+money(t.threshold)+' en adelante')+' → '+t.ratePct.toLocaleString('es-CL')+' %'}
+function compBaseKind(){return $('compBase').value==='sales'?'sales':'profit'}
+function compWord(){return compBaseKind()==='profit'?'ganancia':'ventas'}
+function tierText(tiers,i){const t=tiers[i],next=tiers.slice().map(x=>x.threshold).filter(x=>x!==''&&x>t.threshold).sort((a,b)=>a-b)[0];if(t.threshold===''||t.ratePct==='')return 'Completa el monto y el %.';return (compBaseKind()==='profit'?'Ganancia ':'Ventas ')+(next!=null?'de '+money(t.threshold)+' a '+money(next-1):'desde '+money(t.threshold)+' en adelante')+' → '+t.ratePct.toLocaleString('es-CL')+' %'}
 function renderCompTiers(tiers){
  const list=tiers.length?tiers:[{threshold:0,ratePct:''}];
- $('compTiers').innerHTML=list.map((tier,index)=>'<div class="comp-tier"><div class="comp-tier-head">Tramo '+(index+1)+(list.length>1?'<button class="admin-btn secondary" type="button" data-comp-remove="'+index+'">Quitar</button>':'')+'</div><div class="comp-tier-fields"><label>Desde ventas de ($)<input data-comp-threshold="'+index+'" type="text" inputmode="numeric" value="'+safe(tier.threshold===''?'':Number(tier.threshold).toLocaleString('es-CL'))+'"'+(index===0?' placeholder="0"':' placeholder="Ej: 2.000.000"')+'></label><label>Comisión (%)<input data-comp-rate="'+index+'" type="text" inputmode="decimal" value="'+safe(tier.ratePct===''?'':String(tier.ratePct).replace('.',','))+'" placeholder="Ej: 3"></label></div><small data-comp-text="'+index+'">'+safe(tierText(list,index))+'</small></div>').join('');
+ $('compTiers').innerHTML=list.map((tier,index)=>'<div class="comp-tier"><div class="comp-tier-head">Tramo '+(index+1)+(list.length>1?'<button class="admin-btn secondary" type="button" data-comp-remove="'+index+'">Quitar</button>':'')+'</div><div class="comp-tier-fields"><label>Desde '+compWord()+' de ($)<input data-comp-threshold="'+index+'" type="text" inputmode="numeric" value="'+safe(tier.threshold===''?'':Number(tier.threshold).toLocaleString('es-CL'))+'"'+(index===0?' placeholder="0"':' placeholder="Ej: 2.000.000"')+'></label><label>Comisión (%)<input data-comp-rate="'+index+'" type="text" inputmode="decimal" value="'+safe(tier.ratePct===''?'':String(tier.ratePct).replace('.',','))+'" placeholder="Ej: 3"></label></div><small data-comp-text="'+index+'">'+safe(tierText(list,index))+'</small></div>').join('');
  document.querySelectorAll('[data-comp-remove]').forEach(button=>button.onclick=()=>{if(!window.confirm('¿Estás seguro que quieres quitar este tramo de comisión?'))return;const current=readCompTiers();current.splice(Number(button.dataset.compRemove),1);renderCompTiers(current);renderCompSim()});
  document.querySelectorAll('[data-comp-threshold],[data-comp-rate]').forEach(input=>input.oninput=()=>{const t=readCompTiers();t.forEach((_,i)=>{const el=document.querySelector('[data-comp-text="'+i+'"]');if(el)el.textContent=tierText(t,i)});renderCompSim()});
 }
@@ -86,9 +88,23 @@ function readCompTiers(){
 function renderCompSim(){
  const box=$('compSimResult');if(!box)return;
  const salesTotal=digits($('compSimSales').value),base=digits($('compBaseSalary').value)||0,tiers=readCompTiers().filter(t=>t.threshold!==''&&t.ratePct!==''&&Number.isFinite(t.ratePct));
+ const profitMode=compBaseKind()==='profit',marginPct=pct($('compSimMargin').value);
+ const marginRow=$('compSimMarginRow');if(marginRow)marginRow.hidden=!profitMode;
  if(salesTotal===''||!tiers.length){box.innerHTML='Escribe un monto de ventas para ver cuánto ganaría.';return}
- const calc=commissionBreakdown(salesTotal,tiers,$('compMode').value);
- box.innerHTML='Si vende <b>'+money(salesTotal)+'</b>: comisión <b>'+money(calc.total)+'</b> + sueldo base '+money(base)+' = <b>'+money(calc.total+base)+'</b> bruto.<br><small>'+safe(calc.breakdown)+'</small>';
+ if(profitMode&&(marginPct===''||!Number.isFinite(marginPct)||marginPct<0||marginPct>100)){box.innerHTML='Escribe el margen promedio en % (ej. 7).';return}
+ const profit=profitMode?Math.round(salesTotal*marginPct/100):0,amountBase=profitMode?profit:salesTotal;
+ const calc=commissionBreakdown(amountBase,tiers,$('compMode').value),pay=calc.total+base;
+ box.innerHTML='Si vende <b>'+money(salesTotal)+'</b>'+(profitMode?' con margen de '+marginPct.toLocaleString('es-CL')+' % (ganancia generada <b>'+money(profit)+'</b>)':'')+': comisión <b>'+money(calc.total)+'</b> + sueldo base '+money(base)+' = <b>'+money(pay)+'</b> bruto.'+(profitMode?'<br>A ti te quedan <b>'+money(profit-pay)+'</b> de esa ganancia, antes de cotizaciones y semana corrida.':'')+'<br><small>'+safe(calc.breakdown)+'</small>';
+}
+// Esquema recomendado: sueldo base 600.000; comisión sobre la GANANCIA que genera el vendedor,
+// escalonada: hasta 640.000 de ganancia no hay comisión (cubre su sueldo y cotizaciones aprox.),
+// de 640.000 a 1.200.000 gana 35 %, y sobre 1.200.000 gana 45 %.
+function applyRecommendedComp(){
+ if(($('compBaseSalary').value||readCompTiers().some(t=>t.ratePct!==''))&&!window.confirm('¿Estás seguro? Se reemplazarán el sueldo base y los tramos que aparecen ahora (no se guarda hasta que toques "Guardar").'))return;
+ $('compBaseSalary').value=(600000).toLocaleString('es-CL');$('compBase').value='profit';$('compMode').value='marginal';
+ renderCompTiers([{threshold:0,ratePct:0},{threshold:640000,ratePct:35},{threshold:1200000,ratePct:45}]);
+ if(!$('compSimSales').value)$('compSimSales').value=(20000000).toLocaleString('es-CL');
+ renderCompSim();$('compStatus').textContent='Esquema recomendado cargado. Elige el mes y toca "Guardar sueldo y tramos" para aplicarlo a este vendedor.';
 }
 function compensationFor(uid,month){
  if(!uid||!month)return null;
@@ -100,7 +116,7 @@ function renderCompForm(){
  const next=sellers.some(s=>s.uid===previous)?previous:(sellers.some(s=>s.uid===selectedSellerId)?selectedSellerId:'');
  select.value=next;
  const policy=compensationFor(next,month);
- $('compBaseSalary').value=policy?Number(policy.monthlyBaseSalary||0).toLocaleString('es-CL'):'';$('compMode').value=policy?.mode==='total'?'total':'marginal';
+ $('compBaseSalary').value=policy?Number(policy.monthlyBaseSalary||0).toLocaleString('es-CL'):'';$('compMode').value=policy?.mode==='total'?'total':'marginal';$('compBase').value=policy?(policy.base==='profit'?'profit':'sales'):'profit';
  renderCompTiers(policy?.tiers?.length?policy.tiers:[{threshold:0,ratePct:''}]);renderCompSim();
  $('compStatus').textContent=next?(policy?'Condiciones vigentes desde '+policy.effectiveMonth+'. Guardar crea o corrige las condiciones desde '+month+' y no cambia meses anteriores.':'Sin condiciones vigentes para ese vendedor y mes.'):'Selecciona un vendedor para definir sus condiciones.';
 }
@@ -121,20 +137,24 @@ function commissionBreakdown(salesTotal,tiers,mode='marginal'){
  });
  return {total:Math.round(total),effective:salesTotal>0?Math.round(total)/salesTotal*100:0,reached,next,breakdown:pieces.length?pieces.join(' · '):'Sin comisión por ventas.'};
 }
+// Costo de una venta del vendedor según los costos privados (productCosts). Cuenta productos sin costo cargado.
+function saleCostAdmin(s){let cost=0,missing=0;(s.items||[]).forEach(i=>{const qty=Number(i.qty)||0,key=[i.productId,i.baseProductId].map(x=>String(x||'')).find(k=>k&&productCostMap.has(k));const unit=key?productCostMap.get(key):0;if(!unit)missing++;cost+=Math.round(qty*unit)});return {cost,missing}}
 function renderCompResults(){
  const month=$('commissionMonth').value;
  // Solo cuentan las ventas entregadas y pagadas (marcadas en Caja diaria), en el mes en que se cobraron.
  // Las rechazadas se anulan y desaparecen; las que esperan entrega se muestran aparte y aún no cuentan.
- const totals=new Map(),waiting=new Map();
+ const totals=new Map(),waiting=new Map(),costs=new Map(),missing=new Map();
  sales.forEach(s=>{const uid=String(s.sellerUid||'');if(!uid)return;const amount=Number(s.total)||0;
-  if(s.collectionStatus==='collected'&&dateKey(s.collectedAt||s.date||s.fecha||s.occurredAt).slice(0,7)===month)totals.set(uid,(totals.get(uid)||0)+amount);
+  if(s.collectionStatus==='collected'&&dateKey(s.collectedAt||s.date||s.fecha||s.occurredAt).slice(0,7)===month){totals.set(uid,(totals.get(uid)||0)+amount);const c=saleCostAdmin(s);costs.set(uid,(costs.get(uid)||0)+c.cost);if(c.missing)missing.set(uid,(missing.get(uid)||0)+c.missing)}
   else if(s.collectionStatus==='awaiting_delivery'&&dateKey(s.date||s.fecha||s.occurredAt).slice(0,7)<=month)waiting.set(uid,(waiting.get(uid)||0)+amount)});
  const cards=sellers.filter(s=>!selectedSellerId||s.uid===selectedSellerId).map(s=>{
   const policy=compensationFor(s.uid,month),salesTotal=totals.get(s.uid)||0,name=safe(s.displayName||s.email||'Vendedor');
   if(!policy||!Array.isArray(policy.tiers)||!policy.tiers.length)return '<div class="comp-card"><div class="comp-card-head">'+name+'<span>'+money(salesTotal)+' cobrado</span></div><small>Falta configurar su sueldo base y tramos (arriba).</small>'+(waiting.get(s.uid)?'<small>⏳ Por entregar y cobrar: '+money(waiting.get(s.uid))+' (aún no cuenta)</small>':'')+'</div>';
-  const calc=commissionBreakdown(salesTotal,policy.tiers,policy.mode),base=Number(policy.monthlyBaseSalary)||0;
-  const prog=calc.next?Math.min(100,Math.round((salesTotal-calc.reached.threshold)/(calc.next.threshold-calc.reached.threshold)*100)):100;
-  return '<div class="comp-card"><div class="comp-card-head">'+name+'<span>'+money(calc.total+base)+'</span></div><div class="comp-lines"><span>Ventas entregadas y pagadas</span><b>'+money(salesTotal)+'</b>'+(waiting.get(s.uid)?'<span>⏳ Por entregar y cobrar (aún no cuenta)</span><b>'+money(waiting.get(s.uid))+'</b>':'')+'<span>Comisión ('+calc.effective.toLocaleString('es-CL',{maximumFractionDigits:2})+' % efectivo)</span><b>'+money(calc.total)+'</b><span>Sueldo base</span><b>'+money(base)+'</b><span><strong>Total bruto estimado</strong></span><b>'+money(calc.total+base)+'</b></div><div class="comp-bar"><i style="width:'+prog+'%"></i></div><small>'+(calc.next?'Le faltan '+money(calc.next.threshold-salesTotal)+' para el tramo de '+calc.next.ratePct.toLocaleString('es-CL')+' %':'Está en el tramo más alto ('+calc.reached.ratePct.toLocaleString('es-CL')+' %)')+' · '+(policy.mode==='total'?'por meta alcanzada':'escalonada')+'</small><details><summary>Ver cálculo</summary><small>'+safe(calc.breakdown)+'</small></details></div>';
+  const profitMode=policy.base==='profit',profit=salesTotal-(costs.get(s.uid)||0),amountBase=profitMode?profit:salesTotal;
+  const calc=commissionBreakdown(Math.max(0,amountBase),policy.tiers,policy.mode),base=Number(policy.monthlyBaseSalary)||0;
+  const prog=calc.next?Math.min(100,Math.max(0,Math.round((amountBase-calc.reached.threshold)/(calc.next.threshold-calc.reached.threshold)*100))):100;
+  const profitLines='<span>Ganancia que generó (venta − costo)</span><b>'+money(profit)+'</b>'+(profitMode?'<span>Te queda a ti (antes de cotizaciones)</span><b>'+money(profit-calc.total-base)+'</b>':'')+(missing.get(s.uid)?'<span>⚠️ Productos sin costo cargado</span><b>'+missing.get(s.uid)+'</b>':'');
+  return '<div class="comp-card"><div class="comp-card-head">'+name+'<span>'+money(calc.total+base)+'</span></div><div class="comp-lines"><span>Ventas entregadas y pagadas</span><b>'+money(salesTotal)+'</b>'+(waiting.get(s.uid)?'<span>⏳ Por entregar y cobrar (aún no cuenta)</span><b>'+money(waiting.get(s.uid))+'</b>':'')+profitLines+'<span>Comisión ('+(profitMode?'sobre ganancia':calc.effective.toLocaleString('es-CL',{maximumFractionDigits:2})+' % de lo vendido')+')</span><b>'+money(calc.total)+'</b><span>Sueldo base</span><b>'+money(base)+'</b><span><strong>Total bruto estimado</strong></span><b>'+money(calc.total+base)+'</b></div><div class="comp-bar"><i style="width:'+prog+'%"></i></div><small>'+(calc.next?'Le faltan '+money(calc.next.threshold-amountBase)+(profitMode?' de ganancia':'')+' para el tramo de '+calc.next.ratePct.toLocaleString('es-CL')+' %':'Está en el tramo más alto ('+calc.reached.ratePct.toLocaleString('es-CL')+' %)')+' · '+(policy.mode==='total'?'por meta alcanzada':'escalonada')+' · '+(profitMode?'sobre la ganancia':'sobre la venta')+'</small><details><summary>Ver cálculo</summary><small>'+safe(calc.breakdown)+'</small></details></div>';
  });
  $('compResults').innerHTML=cards.join('')||'<p class="admin-muted">Aún no hay vendedores registrados.</p>';
 }
@@ -154,7 +174,7 @@ async function saveCompensation(){
  }
  const button=$('compSave');button.disabled=true;$('compStatus').textContent='Guardando condiciones…';
  try{
-  const policy={sellerUid:uid,effectiveMonth:month,monthlyBaseSalary:Math.round(base),mode:$('compMode').value==='total'?'total':'marginal',tiers,updatedBy:owner.uid,updatedAt:new Date().toISOString()};
+  const policy={sellerUid:uid,effectiveMonth:month,monthlyBaseSalary:Math.round(base),mode:$('compMode').value==='total'?'total':'marginal',base:compBaseKind(),tiers,updatedBy:owner.uid,updatedAt:new Date().toISOString()};
   const policyId=uid+'_'+month;
   await setDoc(doc(db,'orgs',ORG,'sellerCompensation',policyId),policy);
   compensationBySeller[policyId]=policy;
@@ -251,7 +271,7 @@ async function refresh(){
  if(!owner||loading)return;loading=true;status('Actualizando información de vendedores…');
  try{
   // A single denied collection must not hide the other owner reports.
-  const names=['members','sessions','sales','visits','cashMovements','clients','sellerCompensation','driverSessions'];
+  const names=['members','sessions','sales','visits','cashMovements','clients','sellerCompensation','driverSessions','productCosts'];
   const results=await Promise.allSettled(names.map(name=>getDocs(collection(db,'orgs',ORG,name))));
   const failures=[];
   const docs=Object.fromEntries(results.map((result,index)=>{
@@ -265,6 +285,7 @@ async function refresh(){
   if(docs.driverSessions!==null)driverSessions=docs.driverSessions.map(d=>({id:d.id,...d.data()}));
   loadOffice();
   hideRemediesFromSellers().catch(e=>console.warn('Remedios:',e));
+  if(docs.productCosts!==null)productCostMap=new Map(docs.productCosts.map(d=>[String(d.id),Number(d.data().pricePurchase)||0]));
   if(docs.sellerCompensation!==null)compensationBySeller=Object.fromEntries(docs.sellerCompensation.map(d=>[d.id,d.data()]));
   if(docs.sessions!==null)sessions=docs.sessions.map(d=>({id:d.id,...d.data()}));
   if(docs.sales!==null)sales=docs.sales.map(d=>({id:d.id,...d.data()})).filter(s=>s.collectionStatus!=='cancelled');
@@ -644,7 +665,7 @@ async function toggleSellerMode(){
  await refreshSellerModeState();
 }
 async function logout(){await signOut(auth);owner=null;sellers=[];sessions=[];sales=[];visits=[];cash=[]}
-$('adminLoginButton').onclick=login;$('adminLogout').onclick=logout;$('adminDate').onchange=render;$('reportPeriod').onchange=render;$('reportReference').onchange=render;$('commissionMonth').onchange=()=>{renderCompForm();renderCompResults()};$('compSeller').onchange=renderCompForm;$('compAddTier').onclick=()=>{const tiers=readCompTiers();tiers.push({threshold:'',ratePct:''});renderCompTiers(tiers)};$('compMode').onchange=renderCompSim;$('compSimSales').oninput=renderCompSim;$('compBaseSalary').oninput=renderCompSim;$('compSave').onclick=saveCompensation;$('officeSave').onclick=saveOffice;$('driverDate').onchange=renderDriverPanel;$('sellerCreateAccount').onclick=createSellerAccount;updateSellerCreationState();
+$('adminLoginButton').onclick=login;$('adminLogout').onclick=logout;$('adminDate').onchange=render;$('reportPeriod').onchange=render;$('reportReference').onchange=render;$('commissionMonth').onchange=()=>{renderCompForm();renderCompResults()};$('compSeller').onchange=renderCompForm;$('compAddTier').onclick=()=>{const tiers=readCompTiers();tiers.push({threshold:'',ratePct:''});renderCompTiers(tiers)};$('compMode').onchange=renderCompSim;$('compBase').onchange=()=>{renderCompTiers(readCompTiers());renderCompSim()};$('compSimMargin').oninput=renderCompSim;$('compRecommended').onclick=applyRecommendedComp;$('compSimSales').oninput=renderCompSim;$('compBaseSalary').oninput=renderCompSim;$('compSave').onclick=saveCompensation;$('officeSave').onclick=saveOffice;$('driverDate').onchange=renderDriverPanel;$('sellerCreateAccount').onclick=createSellerAccount;updateSellerCreationState();
 $('catalogBackupConfirm').onchange=refreshCatalogPrepState;
 $('catalogPrepareButton').onclick=prepareCatalog;
 ['auSeller','auWeek','auDay'].forEach(id=>{const el=document.getElementById(id);if(el)el.onchange=renderClientsAudit});{const el=document.getElementById('auSearch');if(el)el.oninput=renderClientsAudit;const box=document.getElementById('clientsAudit');if(box)box.addEventListener('toggle',renderClientsAudit);const dl=document.getElementById('auDownload');if(dl)dl.onclick=downloadClientsAudit}
