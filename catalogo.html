@@ -248,12 +248,33 @@ function photoURL(k){return FIRESTORE.replace('/publico/catalogo?','/publico/fot
 async function customPhotos(){const list=[];data.sections.forEach(s=>s.items.forEach(it=>{if(it.custom&&!it.hidden)list.push(it)}));
   await Promise.all(list.map(async it=>{try{const r=await fetch(photoURL(it.key));if(!r.ok)return;const j=await r.json();const d=j.fields?.data?.stringValue;if(!d)return;it.img=d;document.querySelectorAll('[data-card="'+CSS.escape(it.key)+'"] .ph').forEach(ph=>{ph.innerHTML='<img src="'+d+'" alt="">'})}catch(_){}}))}
 // Producto agregado sin sección conocida: va a la sección cuyos productos empiezan con la misma palabra (ej. "Alka 2 · verde" → Alkas).
+// Categorías agrupadas (pedido del dueño): pocas categorías grandes en vez de muchas chicas.
+// Primero manda el nombre del producto; si no calza, la sección original del catálogo.
+const GROUPS=[
+ {title:'Encendedores',color:'#dc2626',secs:['Encendedores'],rx:/chispero|encendedor|clipper|ronson|\bbic\b/},
+ {title:'Accesorios de tabaquería',color:'#7c3aed',secs:['Papelillos y conos','Papelillos con boquilla','Boquillas','Blunt','Artículos de tabaquería','Filtros Verso'],rx:/pipa|malla|moledor|enrolador|papelillo|\bblunt\b|filtro|boquilla|\bocb\b|\braw\b|amsterdam|\bcono\b/},
+ {title:'Tabaco',color:'#92400e',secs:['Tabaco Bristol'],rx:/\btabaco\b/},
+ {title:'Arcor',color:'#2563eb',secs:['Big Time regular','Big Time Ultra','Chicles y chocolates','Masticables','Caramelos','Alkas'],rx:/big ?time|chubi|tifany|turron|\balka|rocklets|bon o bon|menta chocolate|toffee?|conquista|cracker/},
+ {title:'Nestlé',color:'#0f766e',secs:['Chocolates en display y barra'],rx:/trencito|sahne|super 8|kit ?kat|capri|\bvino\b|triton|kuky/},
+ {title:'Ambrosoli',color:'#db2777',secs:['Gomitas Ambrosoli','Mentitas y Full Ambrosoli'],rx:/ambrosoli|gomita|mentita|\bfull\b|colac|collac/},
+ {title:'Bazar',color:'#475569',secs:['Bazar y embalaje','Pilas Eveready','Vasos desechables'],rx:/bolsa|\bpila|panuelo|\bvaso|huincha/},
+ {title:'Otros dulces',color:'#ea580c',secs:['Chupetes','Freegells','Galletas'],rx:/nikolo|bazooka|languetazo|bon bon boom|bowling|freegells/}
+];
+function regroupSections(){
+ const groups=GROUPS.map(g=>({title:g.title,color:g.color,items:[]})),other={title:'Otros productos',color:'#64748b',items:[]},tables=[];
+ const bySec=t=>GROUPS.findIndex(g=>g.secs.includes(t));
+ data.sections.forEach(sec=>{
+  if(sec.table){tables.push(sec);return}
+  sec.items.forEach(it=>{const n=norm(it.name);let gi=GROUPS.findIndex(g=>g.rx.test(n));if(gi<0)gi=bySec(sec.title);(gi<0?other:groups[gi]).items.push(it)});
+ });
+ data.sections=groups.filter(g=>g.items.length).concat(other.items.length?[other]:[],tables);
+}
 function guessSection(name){const w=norm(String(name||'')).split(/[^a-z0-9]+/).filter(Boolean)[0];if(!w||w.length<3)return null;let best=null,n=0;data.sections.forEach(s=>{if(s.table)return;const c=s.items.filter(it=>!String(it.key).startsWith('x-')&&norm(it.name).split(/[^a-z0-9]+/).filter(Boolean)[0]===w).length;if(c>n){n=c;best=s}});return best}
 async function livePrices(){try{const r=await fetch(FIRESTORE,{cache:'no-store'});if(!r.ok)return null;const j=await r.json();return JSON.parse(j.fields?.data?.stringValue||'null')}catch(_){return null}}
 Promise.all([fetch('catalogo/catalogo.json',{cache:'no-cache'}).then(r=>r.json()),livePrices()]).then(([base,live])=>{
   data=base;
   if(SELLER_WA){data.whatsapp=SELLER_WA;data.sections=data.sections.filter(s=>!s.table&&s.title!=='Remedios');$('mes').insertAdjacentHTML('afterend','<small class="seller">Tu vendedor'+(SELLER_NAME?': '+esc(SELLER_NAME):'')+' · WhatsApp +'+SELLER_WA.replace(/^56(9)(\d{4})(\d{4})$/,'56 $1 $2 $3')+'</small>')}
-  if(live&&Array.isArray(live.extra)){live.extra.forEach(x=>{if(!x||!x.key)return;let sec=data.sections.find(s=>s.title===x.section&&(!s.table||!SELLER_WA))||guessSection(x.name);if(!sec){sec=data.sections.find(s=>s.title==='Otros productos');if(!sec){sec={title:'Otros productos',color:'#64748b',items:[]};const ri=data.sections.findIndex(s=>s.table);data.sections.splice(ri<0?data.sections.length:ri,0,sec)}}const u=sec.table?0:unitsFromFmt(x.fmt);sec.items.push(Object.assign({key:x.key,name:x.name,fmt:x.fmt||'',per:x.per||'unidad',price:0,img:sec.table?'catalogo/img/remedios.jpg':'',pid:x.productId||''},u?{units:u}:{}))})}
+  if(live&&Array.isArray(live.extra)){live.extra.forEach(x=>{if(!x||!x.key)return;if(SELLER_WA&&(x.section==='Remedios'||String(x.key).startsWith('rem-')))return;let sec=data.sections.find(s=>s.title===x.section&&(!s.table||!SELLER_WA))||guessSection(x.name);if(!sec){sec=data.sections.find(s=>s.title==='Otros productos');if(!sec){sec={title:'Otros productos',color:'#64748b',items:[]};const ri=data.sections.findIndex(s=>s.table);data.sections.splice(ri<0?data.sections.length:ri,0,sec)}}const u=sec.table?0:unitsFromFmt(x.fmt);sec.items.push(Object.assign({key:x.key,name:x.name,fmt:x.fmt||'',per:x.per||'unidad',price:0,img:sec.table?'catalogo/img/remedios.jpg':'',pid:x.productId||''},u?{units:u}:{}))})}
   if(live&&live.links)data.links=live.links;
   // Nombres cambiados desde la app (Editar catálogo).
   if(live&&live.names)data.sections.forEach(s=>s.items.forEach(it=>{const n=live.names[it.key];if(n&&String(n).trim())it.name=String(n).trim()}));
@@ -266,6 +287,7 @@ Promise.all([fetch('catalogo/catalogo.json',{cache:'no-cache'}).then(r=>r.json()
   if(PRINT)document.title='Catálogo Zipper'+(NOPRICE?' - para imprimir':' - con precios');
   for(const k of Object.keys(cart)){const it=items.get(baseOf(k));if(!it||it.hidden||(k.endsWith('|caja')&&!it.box)||(!k.endsWith('|caja')&&it.boxOnly))delete cart[k]}
   data.sections.forEach(s=>s.items=s.items.filter(it=>it.price>0||it.hidden));
+  regroupSections();
   chips();render();save();const photosReady=customPhotos();
   if(MODE==='promos'){const sc=document.createElement('script');sc.src='promos.js?v=20261124-unid1';sc.onload=()=>window.zipperPromos.start({data,money,photosReady});document.head.appendChild(sc)}
 }).catch(()=>{$('list').innerHTML='<p class="empty">No se pudo cargar el catálogo. Revisa tu conexión o escríbenos por WhatsApp.</p>'});
