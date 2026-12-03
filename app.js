@@ -652,16 +652,37 @@ function cashSelectedDate(){return $('cashDate')?.value||localDate()}
 function cashRangeDates(){const d=new Date(cashSelectedDate()+'T12:00:00'),a=new Date(d),b=new Date(d);if(cashRange==='week'){const n=(d.getDay()+6)%7;a.setDate(d.getDate()-n);b.setDate(a.getDate()+6)}else if(cashRange==='fortnight'){a.setDate(d.getDate()<=15?1:16);b.setMonth(d.getMonth()+1,0);if(d.getDate()<=15)b.setDate(15)}else if(cashRange==='month'){a.setDate(1);b.setMonth(d.getMonth()+1,0)}const f=x=>x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');return{start:f(a),end:f(b)}}
 function cashRangeLabel(){const r=cashRangeDates(),f=x=>new Date(x+'T12:00:00').toLocaleDateString('es-CL',{day:'numeric',month:'long',year:'numeric'});if(cashRange==='day')return cashSelectedDate()===localDate()?'Resumen de hoy':'Caja · '+f(r.start);if(cashRange==='week')return 'Caja semanal · '+f(r.start)+' al '+f(r.end);if(cashRange==='fortnight')return 'Caja quincenal · '+f(r.start)+' al '+f(r.end);return 'Caja mensual · '+new Date(r.start+'T12:00:00').toLocaleDateString('es-CL',{month:'long',year:'numeric'})}
 function getCashExpenses(){return readArray('zipperGastosCaja')}
+// Tipos de salida de dinero:
+//  gasto   = gasto del día (comida, bebida…): resta de la ganancia.
+//  negocio = gasto del negocio (bencina, contador, IVA, impuestos…): resta de la ganancia.
+//  compra  = compra de mercadería: es inversión, NO resta de la ganancia (el costo se cuenta al vender).
+//  retiro  = retiro / sueldo del dueño: no es gasto del negocio; se muestra aparte.
+// paidFrom: 'caja' (sale del efectivo de la caja) o 'bolsillo' (pagado con plata propia o del banco).
+const EXPENSE_KINDS={gasto:'🍔 Gasto del día',negocio:'🧾 Gasto del negocio',compra:'📦 Compra de mercadería',retiro:'👤 Retiro / mi sueldo'};
+function expenseKind(x){return EXPENSE_KINDS[x?.kind]?x.kind:'gasto'}
+function expenseFromCash(x){return x?.paidFrom!=='bolsillo'}
+function expenseReducesProfit(x){const k=expenseKind(x);return k==='gasto'||k==='negocio'}
+function updateCashExpenseHelp(){
+ const k=$('cashExpenseKind')?.value||'gasto',help=$('cashExpenseKindHelp'),reason=$('cashExpenseReason'),from=$('cashExpensePaidFrom');
+ const texts={gasto:'Resta de la ganancia y, si sale de la caja, del efectivo.',negocio:'Bencina, contador, IVA, impuestos, patente… Resta de la ganancia para ver tu ganancia real.',compra:'Mercadería que compras con plata de la venta. NO resta de la ganancia: solo baja el efectivo en mano.',retiro:'Plata que sacas para ti. No es gasto del negocio: se muestra aparte de la ganancia.'};
+ const holders={gasto:'Comida, bebida, emergencia…',negocio:'Bencina, contador, IVA, impuestos…',compra:'Proveedor o productos comprados',retiro:'Mi sueldo, retiro personal…'};
+ if(help)help.textContent=texts[k]||'';if(reason)reason.placeholder=holders[k]||'';
+ if(from&&k==='compra')from.value='caja';
+}
 function addCashExpense(){
- const input=$('cashExpenseAmount'),reason=$('cashExpenseReason');
+ const input=$('cashExpenseAmount'),reason=$('cashExpenseReason'),dateInput=$('cashExpenseDate');
  const amount=Number(input?.value),description=String(reason?.value||'').trim();
+ const kind=EXPENSE_KINDS[$('cashExpenseKind')?.value]?$('cashExpenseKind').value:'gasto';
+ const paidFrom=$('cashExpensePaidFrom')?.value==='bolsillo'?'bolsillo':'caja';
+ const date=/^\d{4}-\d{2}-\d{2}$/.test(dateInput?.value||'')?dateInput.value:localDate();
  if(!Number.isSafeInteger(amount)||amount<=0){alert('Ingresa un monto válido en pesos.');return}
- if(!description){alert('Indica el motivo del gasto.');return}
- const rows=getCashExpenses();rows.push({id:uid(),date:localDate(),amount,reason:description});
- if(writeArray('zipperGastosCaja',rows)){input.value='';reason.value='';renderCash()}
+ if(!description){alert('Indica el motivo.');return}
+ if(date>localDate()){alert('La fecha no puede ser futura.');return}
+ const rows=getCashExpenses();rows.push({id:uid(),date,amount,reason:description,kind,paidFrom});
+ if(writeArray('zipperGastosCaja',rows)){input.value='';reason.value='';if(dateInput)dateInput.value=localDate();renderCash()}
 }
 function deleteCashExpense(id){
- if(!confirm('¿Estás seguro que deseas borrar este gasto?'))return;
+ if(!confirm('¿Estás seguro que deseas borrar este movimiento?'))return;
  const rows=getCashExpenses();if(writeArray('zipperGastosCaja',rows.filter(x=>String(x.id)!==String(id))))renderCash();
 }
 function paymentMethodOf(s){return s?.paymentMethod||'cash'}
@@ -683,27 +704,42 @@ function renderCash(){
  const paidSales=rows.filter(s=>paymentMethodOf(s)!=='pending'&&s.paymentStatus!=='pending'&&s.collectionStatus!=='awaiting_delivery');
  const cashSales=paidSales.filter(s=>paymentMethodOf(s)==='cash').reduce((a,s)=>a+saleTotal(s),0),transferSales=paidSales.filter(s=>paymentMethodOf(s)==='transfer').reduce((a,s)=>a+saleTotal(s),0);
  const expenses=getCashExpenses().filter(x=>inRange(String(x.date||'').slice(0,10)));
- const expensesTotal=expenses.reduce((a,x)=>a+Number(x.amount||0),0);
+ const sumBy=f=>expenses.filter(f).reduce((a,x)=>a+Number(x.amount||0),0);
+ const dayExpenses=sumBy(x=>expenseKind(x)==='gasto'),businessExpenses=sumBy(x=>expenseKind(x)==='negocio'),purchases=sumBy(x=>expenseKind(x)==='compra'),withdrawals=sumBy(x=>expenseKind(x)==='retiro');
+ const expensesTotal=dayExpenses+businessExpenses,cashOut=sumBy(expenseFromCash),purchasesFromCash=sumBy(x=>expenseKind(x)==='compra'&&expenseFromCash(x));
+ const realProfit=profit-expensesTotal;
  const cashAbonos=payments.filter(p=>p.paymentMethod==='cash').reduce((a,p)=>a+Number(p.amount||0),0),transferAbonos=payments.filter(p=>p.paymentMethod==='transfer').reduce((a,p)=>a+Number(p.amount||0),0);
- $('cashSales').textContent=money(sales);$('cashCost').textContent=money(cost);$('cashExpensesTop').textContent=money(expensesTotal);$('cashProfit').textContent=money(profit-expensesTotal);if($('cashProfitBreakdown'))$('cashProfitBreakdown').textContent='Ganancia antes de gastos '+money(profit)+' − gastos '+money(expensesTotal)+' = '+money(profit-expensesTotal);
+ $('cashSales').textContent=money(sales);$('cashCost').textContent=money(cost);$('cashExpensesTop').textContent=money(expensesTotal);$('cashProfit').textContent=money(realProfit);if($('cashProfitBreakdown'))$('cashProfitBreakdown').textContent='Ganancia antes de gastos '+money(profit)+' − gastos '+money(expensesTotal)+' = '+money(realProfit);
+ if($('cashRealProfit'))$('cashRealProfit').innerHTML='<div class="kicker" style="margin-top:14px">📊 GANANCIA REAL DEL PERÍODO</div><div class="real-profit-box">'+
+  '<div><span>Ganancia antes de gastos</span><strong>'+money(profit)+'</strong></div>'+
+  '<div><span>− Gastos del día</span><strong>− '+money(dayExpenses)+'</strong></div>'+
+  '<div><span>− Gastos del negocio</span><strong>− '+money(businessExpenses)+'</strong><small>Bencina, contador, IVA, impuestos…</small></div>'+
+  '<div class="real-profit-total"><span>= Ganancia real</span><strong>'+money(realProfit)+'</strong></div>'+
+  '<div><span>− Retiros / tu sueldo</span><strong>− '+money(withdrawals)+'</strong></div>'+
+  '<div class="real-profit-total"><span>= Queda en el negocio</span><strong>'+money(realProfit-withdrawals)+'</strong></div>'+
+  '<div class="real-profit-note"><span>📦 Compras de mercadería</span><strong>'+money(purchases)+'</strong><small>No es gasto: es inversión en stock. Su costo ya se descuenta cuando vendes esos productos.</small></div>'+
+  '</div>';
  if($('cashDayTitle'))$('cashDayTitle').textContent=cashRangeLabel();
  const creditSales=rows.filter(s=>paymentMethodOf(s)==='pending'||s.paymentStatus==='pending').reduce((a,s)=>a+saleTotal(s),0);
  const cashReceived=cashSales+cashAbonos,transferReceived=transferSales+transferAbonos;
  if($('cashPaymentSummary'))$('cashPaymentSummary').innerHTML=
-  '<div style="grid-column:1/-1;padding:14px;border:2px solid #16a34a;border-radius:12px;background:rgba(22,163,74,.08)"><span style="font-weight:700">EFECTIVO ESPERADO EN MANO</span><strong style="display:block;font-size:clamp(26px,6vw,38px);color:#15803d;margin:8px 0">'+money(cashReceived-expensesTotal)+'</strong><small>Efectivo recibido menos gastos registrados. Caja inicial: $0.</small></div>'+
-  '<div><span>Gastos pagados de la caja</span><strong>− '+money(expensesTotal)+'</strong><small>Comida, benzina, emergencias y otros</small></div>'+ 
+  '<div style="grid-column:1/-1;padding:14px;border:2px solid #16a34a;border-radius:12px;background:rgba(22,163,74,.08)"><span style="font-weight:700">EFECTIVO ESPERADO EN MANO</span><strong style="display:block;font-size:clamp(26px,6vw,38px);color:#15803d;margin:8px 0">'+money(cashReceived-cashOut)+'</strong><small>Efectivo recibido menos todo lo que salió de la caja. Caja inicial: $0.</small></div>'+
+  '<div><span>Salidas pagadas con la caja</span><strong>− '+money(cashOut)+'</strong><small>Gastos, compras de mercadería y retiros pagados con plata de la caja</small></div>'+
+  '<div><span>Compras de mercadería con la caja</span><strong>− '+money(purchasesFromCash)+'</strong><small>Ya incluidas en las salidas; no restan de la ganancia</small></div>'+ 
   '<div><span>Ventas pagadas en efectivo</span><strong>'+money(cashSales)+'</strong><small>Dinero de ventas de esta fecha</small></div>'+
   '<div><span>Abonos recibidos en efectivo</span><strong>+ '+money(cashAbonos)+'</strong><small>Pagos parciales y cobros de deudas</small></div>'+
   '<div><span>Total transferido al banco</span><strong>'+money(transferReceived)+'</strong><small>Ventas '+money(transferSales)+' + abonos '+money(transferAbonos)+'; no es efectivo en mano</small></div>'+
   '<div><span>Ventas a crédito del período</span><strong>'+money(creditSales)+'</strong><small>Importe original vendido como pendiente o con abono parcial; los abonos se muestran aparte</small></div>'+
   '<div><span>Total recibido (todos los medios)</span><strong>'+money(cashReceived+transferReceived)+'</strong><small>Efectivo + transferencias, incluidos abonos. No confundir con efectivo físico.</small></div>'+
-  '<div style="grid-column:1/-1"><small><strong>Cómo cuadrar:</strong> efectivo de ventas '+money(cashSales)+' + abonos en efectivo '+money(cashAbonos)+' − gastos '+money(expensesTotal)+' = <strong>'+money(cashReceived-expensesTotal)+'</strong>. Caja inicial $0. Registra todas las salidas de efectivo.</small></div>';
+  '<div style="grid-column:1/-1"><small><strong>Cómo cuadrar:</strong> efectivo de ventas '+money(cashSales)+' + abonos en efectivo '+money(cashAbonos)+' − salidas de la caja '+money(cashOut)+' = <strong>'+money(cashReceived-cashOut)+'</strong>. Caja inicial $0. Registra todas las salidas de efectivo.</small></div>';
  const detailRows=(salesList,paymentList)=>'<div style="grid-column:1/-1;display:grid;gap:8px">'+salesList.map(x=>'<article class="history-row"><div><strong>'+esc(x.cliente||clientById(x.clienteId)?.name||'Cliente')+'</strong><span>Venta · '+esc(saleDate(x))+'</span></div><div class="actions-small"><strong>'+money(saleTotal(x))+'</strong><button class="secondary zipper-fix-payment" data-id="'+esc(String(x.id))+'" type="button">Corregir pago</button></div></article>').join('')+paymentList.map(p=>'<article class="history-row"><div><strong>'+esc(p.cliente||clientById(p.clienteId)?.name||'Cliente')+'</strong><span>ABONO · '+esc(String(p.date||''))+'</span></div><strong>'+money(p.amount)+'</strong></article>').join('')+(salesList.length+paymentList.length===0?'<p class="muted" style="margin:8px 0">No hay movimientos de esta categoría en el período seleccionado.</p>':'')+'</div>';
  const details=(name,salesList,paymentList)=>'<details style="grid-column:1/-1;border:1px solid #d1d5db;border-radius:12px;padding:12px"><summary style="cursor:pointer;font-weight:800">'+name+' · '+(salesList.length+paymentList.length)+' movimientos</summary>'+detailRows(salesList,paymentList)+'</details>';
  if($('cashPaymentSummary'))$('cashPaymentSummary').insertAdjacentHTML('beforeend',details('💵 Efectivo: clientes',paidSales.filter(s=>paymentMethodOf(s)==='cash'),payments.filter(p=>p.paymentMethod==='cash'))+details('🏦 Transferencias: clientes',paidSales.filter(s=>paymentMethodOf(s)==='transfer'),payments.filter(p=>p.paymentMethod==='transfer'))+details('💰 Abonos: clientes (no son ventas)',[],payments));
  document.querySelectorAll('.zipper-fix-payment').forEach(b=>b.onclick=()=>{const sales=getSales(),ix=sales.findIndex(x=>String(x.id)===b.dataset.id);if(ix<0)return;const old=sales[ix],current=paymentMethodOf(old);if(!['cash','transfer'].includes(current)||old.paymentStatus==='pending'||getPayments().some(p=>String(p.saleId||'')===String(old.id))){alert('Esta venta tiene pagos o abonos asociados. Para proteger el saldo pendiente, no se permite corregirla desde este botón.');return}const next=current==='cash'?'transfer':'cash';if(!confirm('Cliente: '+(old.cliente||'Cliente')+'\nMonto: '+money(saleTotal(old))+'\n\n¿Cambiar de '+(current==='cash'?'EFECTIVO':'TRANSFERENCIA')+' a '+(next==='cash'?'EFECTIVO':'TRANSFERENCIA')+'?\n\nNo se modificará el stock, el total vendido ni la ganancia.'))return;sales[ix].paymentMethod=next;if(writeArray('zipperComprobantes',sales)){renderCash();renderHistory();alert('Forma de pago corregida. Caja actualizada.')}});
  if($('cashExpenseTotal'))$('cashExpenseTotal').textContent=money(expensesTotal);
- if($('cashExpenseList'))$('cashExpenseList').innerHTML=expenses.length?expenses.slice().reverse().map(x=>'<article class="history-row"><div><strong>'+esc(x.reason||'Gasto')+'</strong><span>'+esc(x.date||'')+'</span></div><div class="actions-small"><strong>− '+money(x.amount)+'</strong><button class="secondary delete-cash-expense" data-id="'+esc(x.id)+'" type="button" style="background:#b91c1c;color:white;min-height:42px">Borrar</button></div></article>').join(''):'<p class="muted">No hay gastos registrados en este período.</p>';
+ if($('cashPurchaseTotal'))$('cashPurchaseTotal').textContent=money(purchases);
+ if($('cashWithdrawTotal'))$('cashWithdrawTotal').textContent=money(withdrawals);
+ if($('cashExpenseList'))$('cashExpenseList').innerHTML=expenses.length?expenses.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(x=>'<article class="history-row"><div><strong>'+esc(x.reason||'Gasto')+'</strong><span>'+esc(EXPENSE_KINDS[expenseKind(x)])+' · '+(expenseFromCash(x)?'de la caja':'de tu bolsillo o banco')+' · '+esc(x.date||'')+'</span></div><div class="actions-small"><strong>− '+money(x.amount)+'</strong><button class="secondary delete-cash-expense" data-id="'+esc(x.id)+'" type="button" style="background:#b91c1c;color:white;min-height:42px">Borrar</button></div></article>').join(''):'<p class="muted">No hay salidas registradas en este período.</p>';
  document.querySelectorAll('.delete-cash-expense').forEach(b=>b.onclick=()=>deleteCashExpense(b.dataset.id));
  const debts=debtClients();
  if($('cashPendingList'))$('cashPendingList').innerHTML=debts.length?debts.map(x=>'<article class="history-row"><div><strong>'+esc(x.name)+'</strong><span>'+(x.debt>0?'Saldo pendiente actual':'Cuenta pagada · saldo $0')+'</span></div><div class="actions-small"><strong>'+money(x.debt)+'</strong>'+(x.debt>0?'<button class="primary debt-payment" data-id="'+esc(x.id)+'" type="button">Agregar abono</button>':'')+'<button class="secondary debt-payment-history" data-id="'+esc(x.id)+'" type="button">Historial</button></div></article>').join(''):'<p class="muted">No hay cuentas con ventas pendientes registradas.</p>';
@@ -713,7 +749,7 @@ function renderCash(){
 function periodLabel(){return({day:'Hoy',week:'Esta semana',month:'Este mes',year:'Este año'})[statPeriod]||'Período seleccionado'}
 function renderStats(){
   const rows=statsPeriodRows(),total=rows.reduce((a,s)=>a+saleTotal(s),0),cost=rows.reduce((a,s)=>a+saleCost(s),0),grossProfit=total-cost,tickets=rows.length,avg=tickets?total/tickets:0;
-  const periodExpenses=getCashExpenses().filter(x=>periodMatch(String(x.date||'').slice(0,10),statPeriod)).reduce((a,x)=>a+Number(x.amount||0),0);
+  const periodExpenses=getCashExpenses().filter(x=>expenseReducesProfit(x)&&periodMatch(String(x.date||'').slice(0,10),statPeriod)).reduce((a,x)=>a+Number(x.amount||0),0);
   const profit=grossProfit-periodExpenses;
   let previous=0;
   if(statPeriod==='day'){const d=new Date(localDate()+'T12:00:00');d.setDate(d.getDate()-1);const key=d.toISOString().slice(0,10);previous=cashFilteredSales().filter(s=>saleDate(s)===key).reduce((a,s)=>a+saleTotal(s),0)}
@@ -1321,7 +1357,7 @@ $('addPromo').onclick=()=>{currentPromos.push({minQty:1,price:0});renderPromoRow
 $('newClient').onclick=()=>{resetClientForm();$('clientEditor').scrollIntoView({behavior:'smooth',block:'start'});$('clientName').focus()};$('saveClient').onclick=saveClient;$('cancelClient').onclick=()=>{resetClientForm();$('clientSearchName').value='';$('clientSearchAddress').value='';renderClients();document.activeElement?.blur?.();window.scrollTo(0,0)};$('deleteClient').onclick=()=>{if(editingClientId)deleteClient(editingClientId)};$('clientSearchName').oninput=renderClients;$('clientSearchAddress').oninput=renderClients;$('productSearch').oninput=renderInventory;$('clientWeek').onchange=()=>{if(!editingClientId)return;const r=clientRoute(clientById(editingClientId),$('clientWeek').value);$('clientDay').value=r?.day||'';$('clientPosition').value=r&&r.position<999999?r.position:'';};$('filterWeek').onchange=renderClients;$('filterDay').onchange=renderClients;bindImmediateValidation('clientRut');bindImmediateValidation('clientPhone');$('clientRut').oninput=e=>{e.target.value=e.target.value.toUpperCase().replace(/[^0-9K]/g,'').slice(0,9)};$('clientPhone').oninput=e=>{e.target.value=formatPhone(e.target.value)};
 document.querySelectorAll('#historyType button').forEach(b=>b.onclick=()=>{historyType=b.dataset.history;document.querySelectorAll('#historyType button').forEach(x=>x.classList.toggle('active',x===b));renderHistory()});$('historyFrom').onchange=renderHistory;$('historyTo').onchange=renderHistory;initHistoryFilters();if($('cartVisitedNoSale'))$('cartVisitedNoSale').onclick=cartVisitedNoSale;document.querySelectorAll('.feature-tile').forEach(b=>b.onclick=()=>{const go=b.dataset.go;if(go==='sellers'){location.href='./seller-admin.html';return}if(go==='invoice'){showView('history');setHistoryType('clients');return}if(go==='route'){const target=[$('cartSection'),$('activeRouteBox'),$('routeSetup')].find(x=>x&&!x.classList.contains('hidden'));target?.scrollIntoView({behavior:'smooth',block:'start'});return}$(go)?.click()})}
 try{bind()}catch(error){console.error('Zipper: error al conectar botones',error);alert('Error al iniciar botones: '+error.message)}
-if($('cashExpenseSave'))$('cashExpenseSave').onclick=addCashExpense;
+if($('cashExpenseSave'))$('cashExpenseSave').onclick=addCashExpense;if($('cashExpenseKind'))$('cashExpenseKind').onchange=updateCashExpenseHelp;if($('cashExpenseDate')){$('cashExpenseDate').value=localDate();$('cashExpenseDate').max=localDate()}updateCashExpenseHelp();
 document.addEventListener('click',e=>{const history=e.target.closest('.debt-payment-history');if(history){openPaymentHistory(history.dataset.id);return}const edit=e.target.closest('.edit-debt-payment');if(edit){beginEditDebtPayment(edit.dataset.id);return}if(e.target.closest('#paymentHistoryClose')){closePaymentHistory();return}if(e.target.closest('#paymentEditSave')){saveDebtPaymentEdit();return}if(e.target.closest('#paymentEditCancel')){editingDebtPaymentId='';renderPaymentHistory();return}});
 document.addEventListener('click',e=>{const button=e.target.closest('#debtPaymentConfirm,#debtPaymentCancel');if(!button)return;e.preventDefault();if(button.id==='debtPaymentConfirm')confirmDebtPayment();else closeDebtPayment()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('debtPaymentDialog')?.classList.contains('hidden'))closeDebtPayment()});

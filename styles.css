@@ -380,3 +380,11 @@
 .receipt .ticket-debt{font-size:13px;border-top:2px solid #000}.receipt .ticket-grand{background:#000;color:#fff;padding:6px 5px;border:0;font-size:15px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .map-link{color:#1d4ed8;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .missing-data{display:block;margin-top:5px;width:100%;text-align:left;background:#fee2e2;color:#b91c1c;border:1.5px solid #fca5a5;border-radius:10px;padding:6px 9px;font-weight:800;font-size:.9em;cursor:pointer}
+
+/* Caja diaria: ganancia real del período */
+.real-profit-box{display:grid;gap:6px;margin:8px 0 14px;padding:12px;border:2px solid #2563eb;border-radius:12px;background:rgba(37,99,235,.06)}
+.real-profit-box>div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 10px}
+.real-profit-box small{flex-basis:100%;opacity:.75}
+.real-profit-box .real-profit-total{border-top:1px solid rgba(37,99,235,.35);padding-top:6px;font-size:1.08em}
+.real-profit-box .real-profit-total strong{color:#1d4ed8}
+.real-profit-box .real-profit-note{margin-top:6px;padding-top:8px;border-top:1px dashed rgba(0,0,0,.2)}
