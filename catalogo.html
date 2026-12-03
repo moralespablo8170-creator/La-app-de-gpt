@@ -241,7 +241,15 @@ $('send').onclick=async()=>{const l=lineList();if(!l.length)return;const who=$('
   const b=$('send');b.disabled=true;b.textContent='Enviando…';
   await saveOrder(order);
   b.disabled=false;b.textContent='Enviar pedido por WhatsApp';
-  location.href='https://wa.me/'+data.whatsapp+'?text='+encodeURIComponent(txt.join('\n'))};
+  // Apenas se envía, el carrito queda vacío y listo para un pedido nuevo (el nombre y el teléfono se mantienen).
+  const waUrl='https://wa.me/'+data.whatsapp+'?text='+encodeURIComponent(txt.join('\n'));
+  cart={};save();$('msg').value='';render();$('sheet').classList.remove('show');store.set('zipperCatalogoEnviado',code);
+  location.href=waUrl};
+// Al volver de WhatsApp: confirma que el pedido salió y que el carrito está listo para otro.
+function sentNotice(){const code=store.get('zipperCatalogoEnviado');if(!code)return;store.set('zipperCatalogoEnviado','');
+  let n=$('sentNotice');if(!n){n=document.createElement('div');n.id='sentNotice';n.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:99;background:#16a34a;color:#fff;font-weight:700;padding:12px 14px;border-radius:12px;box-shadow:0 6px 16px #0004;text-align:center';document.body.appendChild(n)}
+  n.textContent='✅ Pedido #'+code+' enviado. Tu carrito quedó vacío, listo para un pedido nuevo.';clearTimeout(n._t);n._t=setTimeout(()=>n.remove(),6000)}
+addEventListener('pageshow',()=>{const saved=store.get('zipperCatalogoPedido')||{};if(!Object.keys(saved).length&&Object.keys(cart).length){cart={};if(data)render();refreshFoot()}sentNotice()});
 function chips(){$('chips').innerHTML=data.sections.map((s,i)=>'<button data-s="'+i+'">'+esc(s.title)+'</button>').join('');$('chips').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;filter='';$('q').value='';render();document.getElementById('s'+b.dataset.s)?.scrollIntoView({behavior:'smooth'})}}
 // Precios publicados desde la app del dueño (si existen) reemplazan los del archivo base.
 function photoURL(k){return FIRESTORE.replace('/publico/catalogo?','/publico/foto-'+String(k).toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,80)+'?')}
