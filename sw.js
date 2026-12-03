@@ -1,9 +1,9 @@
-const CACHE_NAME = 'zipper-app-pwa-20261202-114';
+const CACHE_NAME = 'zipper-app-pwa-20261203-123';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./seguridad.js?v=20261126-1",
-  "./styles.css?v=20261202-saldo1",
+  "./styles.css?v=20261203-faltan1",
   "./tema-colores.css?v=20261117-avisos-2",
   "./assets/ilustraciones/ruta.svg",
   "./assets/ilustraciones/clientes.svg",
@@ -14,7 +14,7 @@ const APP_SHELL = [
   "./assets/ilustraciones/vendedores.svg",
   "./assets/ilustraciones/nube.svg",
   "./assets/ilustraciones/carrito.svg",
-  "./app.js?v=20261202-saldo1",
+  "./app.js?v=20261203-faltan1",
   "./whatsapp.js?v=20261115-4",
   "./cobranza.js?v=20261116-5",
   "./ideas.js?v=20261125-nosug",
@@ -38,10 +38,10 @@ const APP_SHELL = [
   "./repartidor-manifest.json?v=1",
   "./driver-app.js?v=20261120-ticket2",
   "./vendedor-manifest.json?v=1",
-  "./seller-app.js?v=20261202-vend1",
+  "./seller-app.js?v=20261202-mapa1",
   "./vendedor-catalogo.js?v=20261117-3",
   "./seller-admin.html",
-  "./seller-admin.js?v=20261122-editar1",
+  "./seller-admin.js?v=20261203-borrar1",
   "./route-position-migration.js?v=1.2",
   "./route-position-migration-b.js?v=1.0",
   "./herramientas.js?v=20261115-restauracion-v33",
@@ -55,7 +55,7 @@ const APP_SHELL = [
 // Librerías de Firebase de la app del dueño (11.10.0) y de la app de vendedores (13.1.0).
 const FIREBASE_FILES = ["11.10.0","13.1.0"].flatMap(v => ["app","auth","firestore"].map(n => "https://www.gstatic.com/firebasejs/"+v+"/firebase-"+n+".js"));
 self.addEventListener('install', event => {
-  event.waitUntil((async () => { const cache=await caches.open(CACHE_NAME); await cache.add('./index.html'); await Promise.allSettled(APP_SHELL.filter(url=>url!=='./index.html').map(url=>cache.add(url)));await Promise.allSettled(FIREBASE_FILES.map(url=>cache.add(new Request(url,{mode:'cors'})))); await self.skipWaiting(); })());
+  event.waitUntil((async () => { const cache=await caches.open(CACHE_NAME); const fresh=url=>cache.add(new Request(url,{cache:'reload'})); await fresh('./index.html'); await Promise.allSettled(APP_SHELL.filter(url=>url!=='./index.html').map(fresh));await Promise.allSettled(FIREBASE_FILES.map(url=>cache.add(new Request(url,{mode:'cors'})))); await self.skipWaiting(); })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
@@ -94,7 +94,8 @@ self.addEventListener('fetch', event => {
   if (url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   const isPage = request.mode === 'navigate';
   const network = (async () => {
-    const response = await fetch(request);
+    // Páginas: se pregunta siempre al servidor si hay versión nueva (sin usar la copia de 10 minutos del navegador).
+    const response = isPage ? await fetch(request.url, {cache: 'no-cache', credentials: 'same-origin'}) : await fetch(request);
     if (response.ok) {
       const cache = await caches.open(CACHE_NAME);
       await cache.put(request, response.clone());

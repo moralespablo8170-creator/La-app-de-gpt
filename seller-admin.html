@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#111827">
 <title>Vendedores · Distribuidora Zipper</title>
-<link rel="stylesheet" href="./styles.css?v=20261119-confirma1">
+<link rel="stylesheet" href="./styles.css?v=20261203-faltan1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script type="importmap">
@@ -50,6 +50,7 @@
 <h2>Mi equipo</h2>
 <p class="admin-muted">Toca un botón del vendedor para ver solo esa información.</p>
 <div id="adminSellers" class="admin-list"></div>
+<details id="archivedBox" class="admin-advanced admin-hidden"></details>
 <details id="newSellerBox" class="admin-advanced"><summary>＋ Crear acceso a un vendedor o repartidor nuevo</summary>
 <label>Tipo de cuenta<select id="memberRole"><option value="seller">Vendedor (toma pedidos)</option><option value="driver">Repartidor (entrega pedidos)</option></select></label>
 <label>Nombre<input id="sellerDisplayName" type="text" autocomplete="name" maxlength="80" placeholder="Nombre visible"></label>
@@ -68,6 +69,14 @@
 </details>
 </section>
 
+<section class="admin-card"><details id="clientsAudit"><summary><b>📋 Clientes de los vendedores</b> · revisar y buscar</summary>
+<p class="admin-muted">Todos los clientes con sus datos. Filtra por vendedor, semana y día, o busca por nombre, RUT, dirección o teléfono.</p>
+<div class="au-filters"><label>Vendedor<select id="auSeller"></select></label><label>Semana<select id="auWeek"><option value="">Todas</option><option value="A">Semana A</option><option value="B">Semana B</option></select></label><label>Día<select id="auDay"><option value="">Todos</option><option>Lunes</option><option>Martes</option><option>Miércoles</option><option>Jueves</option><option>Viernes</option><option>Sábado</option></select></label><label>Buscar<input id="auSearch" type="search" placeholder="Nombre, RUT, dirección o teléfono"></label></div>
+<div class="au-bar"><strong id="auCount"></strong><button id="auDownload" class="admin-btn secondary" type="button">⬇️ Descargar lista (Excel)</button></div>
+<div id="auList" class="admin-list"></div>
+</details></section>
+<style>#newSellerBox>summary{background:linear-gradient(135deg,#16a34a,#059669);color:#fff;border-radius:14px;padding:14px 16px;font-weight:900;font-size:18px;box-shadow:0 6px 16px #05966955;cursor:pointer;list-style:none}#newSellerBox>summary::-webkit-details-marker{display:none}#newSellerBox[open]>summary{margin-bottom:10px}#clientsAudit>summary{background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#fff;border-radius:14px;padding:14px 16px;font-size:17px;list-style:none}#clientsAudit>summary::-webkit-details-marker{display:none}#clientsAudit[open]>summary{margin-bottom:10px}</style>
+<style>.au-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.au-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:10px 0;flex-wrap:wrap}.au-row small{display:block;margin-top:2px}.au-row a{color:#1d4ed8;font-weight:700}#clientsAudit summary{cursor:pointer;font-size:17px}</style>
 <section id="panelComp" class="seller-panel admin-hidden">
 <h3 class="panel-title">💰 Sueldo y comisiones</h3>
 <label>Mes<input id="commissionMonth" type="month"></label><select id="compSeller" hidden><option value="">Seleccionar vendedor</option></select>
@@ -104,6 +113,6 @@
 <div id="panelHolder" hidden></div>
 </section>
 </main>
-<script type="module" src="./seller-admin.js?v=20261122-editar1"></script>
+<script type="module" src="./seller-admin.js?v=20261203-borrar1"></script>
 </body>
 </html>
