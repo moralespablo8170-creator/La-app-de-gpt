@@ -1,9 +1,9 @@
-const CACHE_NAME = 'zipper-app-pwa-20261202-119';
+const CACHE_NAME = 'zipper-app-pwa-20261202-120';
 const APP_SHELL = [
   "./",
   "./index.html",
   "./seguridad.js?v=20261126-1",
-  "./styles.css?v=20261202-saldo1",
+  "./styles.css?v=20261202-mapa1",
   "./tema-colores.css?v=20261117-avisos-2",
   "./assets/ilustraciones/ruta.svg",
   "./assets/ilustraciones/clientes.svg",
@@ -14,7 +14,7 @@ const APP_SHELL = [
   "./assets/ilustraciones/vendedores.svg",
   "./assets/ilustraciones/nube.svg",
   "./assets/ilustraciones/carrito.svg",
-  "./app.js?v=20261202-saldo1",
+  "./app.js?v=20261202-mapa1",
   "./whatsapp.js?v=20261115-4",
   "./cobranza.js?v=20261116-5",
   "./ideas.js?v=20261125-nosug",
@@ -38,10 +38,10 @@ const APP_SHELL = [
   "./repartidor-manifest.json?v=1",
   "./driver-app.js?v=20261120-ticket2",
   "./vendedor-manifest.json?v=1",
-  "./seller-app.js?v=20261202-vend3",
+  "./seller-app.js?v=20261202-mapa1",
   "./vendedor-catalogo.js?v=20261117-3",
   "./seller-admin.html",
-  "./seller-admin.js?v=20261202-clientes1",
+  "./seller-admin.js?v=20261202-mapa1",
   "./route-position-migration.js?v=1.2",
   "./route-position-migration-b.js?v=1.0",
   "./herramientas.js?v=20261115-restauracion-v33",

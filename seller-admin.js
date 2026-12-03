@@ -436,6 +436,8 @@ function renderArchived(){
  box.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>restoreMember(b.dataset.restore));
 }
 
+// Dirección tocable: abre Google Maps con la dirección del cliente (y su comuna).
+function mapLink(c,fallback){const a=String(c?.address||'').trim();if(!a)return safe(fallback||'');const q=encodeURIComponent([a,c?.comuna,'Chile'].filter(Boolean).join(', '));return '<a class="map-link" href="https://www.google.com/maps/search/?api=1&query='+q+'" target="_blank" rel="noopener">📍 '+safe(a)+'</a>'}
 // ===== Clientes de los vendedores (revisión) =====
 // Lista de TODOS los clientes con todos sus datos, filtrable por vendedor, semana, día y texto.
 const AUDIT_DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
@@ -472,7 +474,7 @@ function renderClientsAudit(){
   return '<article class="admin-row au-row"><strong>'+safe(c.name||'Cliente')+'</strong>'
    +'<small>👤 '+safe(r.seller)+(r.day?' · Semana '+safe(r.week)+' · '+safe(r.day)+(r.pos<999999?' · #'+r.pos:''):' · sin día de ruta')+'</small>'
    +'<small>'+(c.razonSocial?'🏢 '+safe(c.razonSocial)+' · ':'')+(c.rut?'RUT '+safe(c.rut):'sin RUT')+'</small>'
-   +'<small>📍 '+safe(c.address||'sin dirección')+(c.comuna?', '+safe(c.comuna):'')+'</small>'
+   +'<small>'+(c.address?mapLink(c)+(c.comuna?', '+safe(c.comuna):''):'📍 sin dirección')+'</small>'
    +(ph?'<small>📞 <a href="tel:+'+safe(ph)+'">+'+safe(ph)+'</a> · <a href="https://wa.me/'+safe(ph)+'" target="_blank" rel="noopener">WhatsApp</a></small>':'<small>📞 sin teléfono</small>')
    +(c.observations?'<small>📝 '+safe(c.observations)+'</small>':'')
    +(c.createdBySellerName||c.createdBySeller?'<small>➕ Creado por '+safe(c.createdBySellerName||sellerLabel(c.createdBySeller))+'</small>':'')
