@@ -46,8 +46,11 @@
     if(!cloud()){body.innerHTML='<p class="muted">Conecta tu cuenta de Firebase para ver los pedidos del catálogo.</p>';return}
     if(error){body.innerHTML='<p class="status">No se pudieron leer los pedidos: '+e(error)+'</p>';return}
     const p=pending(),done=mine().filter(o=>o.status!=='nuevo').slice(0,15),sellers=orders.filter(o=>o.seller||o.sellerPhone).slice(0,20);
+    // Pedidos que quedaron tapados por otro más nuevo del mismo celular: no se borran, se muestran aquí para poder cargarlos.
+    const replaced=mine().filter(o=>o.status==='nuevo'&&replacedBy(o)).slice(0,20);
     body.innerHTML=(loading&&!orders.length?'<p class="muted">Cargando…</p>':'')+
       (p.length?p.map(o=>orderHTML(o,true)).join(''):'<p class="muted empty-state">No hay pedidos nuevos del catálogo.</p>')+
+      (replaced.length?'<details'+(p.length?'':' open')+'><summary>↻ Pedidos anteriores del mismo cliente ('+replaced.length+')</summary><p class="muted">Si el cliente envió otro pedido después, el anterior queda aquí. Puedes cargarlo igual.</p>'+replaced.map(o=>orderHTML(o,true)).join('')+'</details>':'')+
       (done.length?'<details><summary>Ya cargados ('+done.length+')</summary>'+done.map(o=>orderHTML(o,true)).join('')+'</details>':'')+
       (sellers.length?'<details><summary>Pedidos de clientes de vendedores ('+sellers.length+')</summary><p class="muted">Estos los carga cada vendedor en su app.</p>'+sellers.map(o=>orderHTML(o,false)).join('')+'</details>':'');
     body.querySelectorAll('.cat-order-load').forEach(b=>b.onclick=()=>pickClient(orders.find(o=>o.id===b.dataset.id)));
