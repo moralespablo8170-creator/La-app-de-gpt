@@ -254,11 +254,10 @@ const GROUPS=[
  {title:'Encendedores',color:'#dc2626',secs:['Encendedores'],rx:/chispero|encendedor|clipper|ronson|\bbic\b/},
  {title:'Accesorios de tabaquería',color:'#7c3aed',secs:['Papelillos y conos','Papelillos con boquilla','Boquillas','Blunt','Artículos de tabaquería','Filtros Verso'],rx:/pipa|malla|moledor|enrolador|papelillo|\bblunt\b|filtro|boquilla|\bocb\b|\braw\b|amsterdam|\bcono\b/},
  {title:'Tabaco',color:'#92400e',secs:['Tabaco Bristol'],rx:/\btabaco\b/},
- {title:'Arcor',color:'#2563eb',secs:['Big Time regular','Big Time Ultra','Chicles y chocolates','Masticables','Caramelos','Alkas'],rx:/big ?time|chubi|tifany|turron|\balka|rocklets|bon o bon|menta chocolate|toffee?|conquista|cracker/},
- {title:'Nestlé',color:'#0f766e',secs:['Chocolates en display y barra'],rx:/trencito|sahne|super 8|kit ?kat|capri|\bvino\b|triton|kuky/},
- {title:'Ambrosoli',color:'#db2777',secs:['Gomitas Ambrosoli','Mentitas y Full Ambrosoli'],rx:/ambrosoli|gomita|mentita|\bfull\b|colac|collac/},
- {title:'Bazar',color:'#475569',secs:['Bazar y embalaje','Pilas Eveready','Vasos desechables'],rx:/bolsa|\bpila|panuelo|\bvaso|huincha/},
- {title:'Otros dulces',color:'#ea580c',secs:['Chupetes','Freegells','Galletas'],rx:/nikolo|bazooka|languetazo|bon bon boom|bowling|freegells/}
+ {title:'Arcor',color:'#2563eb',secs:['Big Time regular','Big Time Ultra','Chicles y chocolates','Masticables','Caramelos','Alkas'],rx:/big ?time|chubi|tifany|turron|\balka|rocklets|bon o bon|menta chocolate|toffee?|conquista|cracker|nikolo|bazooka|languetazo/},
+ {title:'Nestlé',color:'#0f766e',secs:['Chocolates en display y barra','Galletas'],rx:/trencito|sahne|super 8|kit ?kat|capri|\bvino\b|triton|kuky/},
+ {title:'Ambrosoli',color:'#db2777',secs:['Gomitas Ambrosoli','Mentitas y Full Ambrosoli','Chupetes','Freegells'],rx:/ambrosoli|gomita|mentita|\bfull\b|colac|collac|bowling|bon ?bon ?b[ou]m|freegells/},
+ {title:'Bazar',color:'#475569',secs:['Bazar y embalaje','Pilas Eveready','Vasos desechables'],rx:/bolsa|\bpila|panuelo|\bvaso|huincha/}
 ];
 function regroupSections(){
  const groups=GROUPS.map(g=>({title:g.title,color:g.color,items:[]})),other={title:'Otros productos',color:'#64748b',items:[]},tables=[];
