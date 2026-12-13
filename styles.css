@@ -390,3 +390,16 @@
 .real-profit-box .real-profit-total strong{color:#1d4ed8}
 .real-profit-box .real-profit-note{margin-top:6px;padding-top:8px;border-top:1px dashed rgba(0,0,0,.2)}
 .receipt .ticket-control{text-align:center;font-weight:800;margin:4px 0 2px}
+/* Margen de ganancia y totales de inventario */
+.margin-tag{display:inline-block;margin:3px 0;padding:2px 8px;border-radius:8px;font-weight:800;font-size:.85em}
+.margin-good{background:#dcfce7;color:#166534}.margin-mid{background:#fef3c7;color:#92400e}.margin-bad{background:#fee2e2;color:#b91c1c}.margin-none{background:#f1f5f9;color:#64748b}
+.inv-totals{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 14px}
+.inv-totals>div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}
+.inv-totals small{display:block;color:#64748b;font-weight:700}.inv-totals strong{font-size:1.1em}
+.inv-totals .inv-gain{grid-column:1/-1;background:#ecfdf5;border-color:#a7f3d0}.inv-totals .inv-gain strong{color:#047857}
+.inv-note{grid-column:1/-1;margin:0;color:#92400e;font-size:.85em}
+.margin-live{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}.margin-live:empty{display:none}
+.margin-live>div{flex:1 1 140px;border-radius:12px;padding:8px 10px;background:rgba(255,255,255,.6)}
+.margin-live.margin-good,.margin-live.margin-mid,.margin-live.margin-bad{padding:8px;border-radius:14px}
+.margin-live span{display:block;font-size:.85em;font-weight:700;opacity:.8}.margin-live strong{font-size:1.35em}
+.margin-live p{flex-basis:100%;margin:0;font-weight:800}
