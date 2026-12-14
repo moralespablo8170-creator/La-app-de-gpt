@@ -403,3 +403,13 @@
 .margin-live.margin-good,.margin-live.margin-mid,.margin-live.margin-bad{padding:8px;border-radius:14px}
 .margin-live span{display:block;font-size:.85em;font-weight:700;opacity:.8}.margin-live strong{font-size:1.35em}
 .margin-live p{flex-basis:100%;margin:0;font-weight:800}
+/* Resumen de inventario para el contador */
+.ic-launch{margin:10px 0 4px;font-weight:800}
+.ic-modal{position:fixed;inset:0;z-index:21000;background:rgba(15,23,42,.72);display:flex;align-items:flex-start;justify-content:center;padding:12px;overflow:auto}
+.ic-panel{background:#fff;color:#111827;border-radius:18px;padding:16px;width:100%;max-width:620px;margin:auto}
+.ic-top{display:flex;justify-content:space-between;align-items:center;gap:10px}.ic-top h2{margin:0;font-size:19px;color:#102b5c}.ic-close{min-height:38px;padding:6px 12px}
+.ic-panel .ic-head{margin:12px 0 4px}.ic-panel .ic-head strong{display:block;font-size:16px}.ic-panel .ic-head span{color:#475569;font-size:13px}
+.ic-panel .ic-totals{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}.ic-panel .ic-totals div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.ic-panel .ic-totals small{display:block;color:#64748b;font-weight:700;font-size:11px}.ic-panel .ic-totals b{font-size:15px}.ic-panel .ic-grand{grid-column:1/-1;background:#eff6ff!important;border-color:#bfdbfe!important}.ic-panel .ic-grand b{font-size:20px;color:#1d4ed8}
+.ic-note{font-size:12px;color:#475569;margin:6px 0}.ic-warn{background:#fef3c7;border:1px solid #fcd34d;color:#78350f;border-radius:12px;padding:10px;font-size:12px;margin:10px 0}
+.ic-body h3{font-size:14px;margin:14px 0 6px}.ic-body table{width:100%;border-collapse:collapse;font-size:12px}.ic-body th,.ic-body td{border-bottom:1px solid #e5e7eb;padding:5px 4px;text-align:left;vertical-align:top}.ic-body th{background:#f1f5f9;font-size:11px}.ic-body td small{display:block;color:#94a3b8;font-size:10px}.ic-body .n{text-align:right;white-space:nowrap}.ic-body tfoot td{font-weight:800;border-top:2px solid #334155}
+.ic-actions{display:grid;gap:8px;margin-top:14px;position:sticky;bottom:0;background:#fff;padding-top:8px}
