@@ -209,9 +209,9 @@
     if(S.modal){S.modal.classList.remove('hidden');quitarBarra();if(S.items.length)pintarResultados();return}
     S.cancelado=false;
     const m=document.createElement('div');m.className='fp-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
-    m.innerHTML='<div class="fp-panel"><div class="fp-top"><h2>📷 Revisar precios con la factura</h2></div><div class="fp-body"></div><div class="fp-foot"><button type="button" class="secondary fp-cancel">Cancelar · volver sin cambiar nada</button></div></div>';
+    m.innerHTML='<div class="fp-panel"><div class="fp-top"><h2>📷 Revisar precios con la factura</h2></div><div class="fp-body"></div><div class="fp-foot"><button type="button" class="secondary fp-cancel">Salir</button><small class="fp-foot-note">Salir no deshace los precios que ya guardaste.</small></div></div>';
     document.body.appendChild(m);S.modal=m;
-    m.querySelector('.fp-cancel').onclick=()=>{S.items=[];cerrarTodo()};
+    m.querySelector('.fp-cancel').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' con cambio sin revisar. ¿Salir igual? Los precios que ya guardaste quedan guardados.'))return;S.items=[];cerrarTodo()};
     pintarInicio();
   }
 
@@ -297,7 +297,7 @@
     const b=S.modal.querySelector('.fp-body');S.cancelado=false;
     b.innerHTML='<div class="fp-progress"><p class="fp-ptxt">Preparando la foto…</p><div class="fp-bar"><i style="width:3%"></i></div></div>';
     const set=(t,p)=>{if(!S.modal)return;const x=S.modal.querySelector('.fp-ptxt'),bar=S.modal.querySelector('.fp-bar i');if(x)x.textContent=t;if(bar&&p!=null)bar.style.width=Math.max(3,Math.round(p*100))+'%'};
-    const terminar=(leido,texto)=>{const ps=catalogo();S.neto=leido.neto;S.items=leido.items.map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});const usados=new Set(S.items.filter(x=>x.id!=null).map(x=>String(x.id)));S.items.forEach(it=>{if(it.bonus||it.id!=null)return;const c=candidatos(it.desc,ps).find(c=>!usados.has(String(c.p.id))&&c.s>=0.25);if(c){it.id=c.p.id;it.score=c.s;usados.add(String(c.p.id))}});S.texto=texto;S.off={};pintarResultados()};
+    const terminar=(leido,texto)=>{S.inicial={};S.orden=null;const ps=catalogo();S.neto=leido.neto;S.items=leido.items.map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});const usados=new Set(S.items.filter(x=>x.id!=null).map(x=>String(x.id)));S.items.forEach(it=>{if(it.bonus||it.id!=null)return;const c=candidatos(it.desc,ps).find(c=>!usados.has(String(c.p.id))&&c.s>=0.25);if(c){it.id=c.p.id;it.score=c.s;usados.add(String(c.p.id))}});S.texto=texto;S.off={};catalogo().forEach(p=>{S.inicial[String(p.id)]=Number(p.pricePurchase)||0});pintarResultados()};
     try{
       if(lector==='gemini'&&leerLS(GEM_KEY)){
         const r=await leerConGemini(file,set);if(!r||S.cancelado)return;
@@ -330,7 +330,10 @@
       const c=costoNuevo(it,p,S.modo);it._nuevo=c.costo;st=estado(Number(p.pricePurchase)||0,c.costo);
       calc='<div class="fp-calc">'+linea+'<br>'+pesos(c.base)+(c.ivaF>1?' + IVA':'')+(c.porCaja?' ÷ '+c.pack+' und':'')+' = <b>'+pesos(c.costo)+'</b> c/u · En la app: <b>'+pesos(p.pricePurchase)+'</b></div>'+
         (c.pack>1?'<label class="fp-mini"><input type="checkbox" class="fp-caja" data-i="'+i+'"'+(c.porCaja?' checked':'')+'> El precio es por '+escH(c.etiqueta)+' de '+c.pack+' und</label>':'');
-      if(st.k==='sube'||st.k==='baja'||st.k==='nuevo')btn='<button type="button" class="primary fp-edit" data-i="'+i+'">✏️ Cambiar precio</button>';
+      const ini=S.inicial&&S.inicial[String(p.id)],ahora=Number(p.pricePurchase)||0;
+      if(ini!=null&&ini!==ahora){st={k:'hecho',txt:'✅ Actualizado: '+pesos(ini)+' → '+pesos(ahora)+(st.k==='igual'?'':' (sugerido '+pesos(c.costo)+')')};btn='<button type="button" class="ghost fp-edit" data-i="'+i+'">✏️ Volver a cambiar</button>'}
+      else if(it.dejar&&st.k!=='igual'){st={k:'dejado',txt:'👍 Lo dejaste en '+pesos(ahora)+' (la factura sugiere '+pesos(c.costo)+')'};btn='<button type="button" class="ghost fp-undo" data-i="'+i+'">↺ Deshacer</button>'}
+      else if(st.k==='sube'||st.k==='baja'||st.k==='nuevo')btn='<div class="fp-acc"><button type="button" class="primary fp-edit" data-i="'+i+'">✏️ Cambiar</button><button type="button" class="secondary fp-keep" data-i="'+i+'">👍 Dejar igual</button></div>';
     }else calc='<div class="fp-calc">'+linea+'</div>';
     const cand=candidatos(it.desc,ps);
     const opts='<option value="">— Elegir producto —</option>'+(p&&!cand.some(c=>String(c.p.id)===String(p.id))?'<option value="'+escH(p.id)+'" selected>'+escH(p.name)+'</option>':'')+cand.map(c=>'<option value="'+escH(c.p.id)+'"'+(p&&String(c.p.id)===String(p.id)?' selected':'')+'>'+escH(c.p.name)+'</option>').join('')+'<option value="__buscar">🔎 Buscar otro…</option><option value="__omitir">No es un producto (ocultar)</option>';
@@ -359,16 +362,26 @@
     return ok?'<div class="fp-check fp-check-ok">✅ La suma de las líneas ('+pesos(suma)+') cuadra con el Monto Neto de la factura.</div>':
       '<div class="fp-check fp-check-warn">⚠️ La suma de las líneas da <b>'+pesos(suma)+'</b> y el Monto Neto de la factura es <b>'+pesos(S.neto)+'</b>. Corrige las líneas marcadas en naranja con el VALOR ÷ CANT de la factura.</div>';
   }
+  function estadoFila(it,ps){
+    ps=ps||catalogo();const p=it.id!=null&&ps.find(z=>String(z.id)===String(it.id));if(!p)return 'sin';
+    const ini=S.inicial&&S.inicial[String(p.id)],ahora=Number(p.pricePurchase)||0;
+    if(ini!=null&&ini!==ahora)return 'hecho';
+    const k=estado(ahora,costoNuevo(it,p,S.modo).costo).k;if(k==='igual')return 'igual';
+    return it.dejar?'dejado':'pend';
+  }
+  function pendientes(){if(!S.items||!S.items.length)return 0;calcularGrupos();const ps=catalogo();return S.items.filter(x=>!x.omitir&&!x.bonus&&estadoFila(x,ps)==='pend').length}
   function pintarResultados(){
     if(!S.modal)return;
     calcularGrupos();
     const b=S.modal.querySelector('.fp-body'),ps=catalogo();
     const vis=S.items.map((it,i)=>({it,i})).filter(x=>!x.it.omitir&&!x.it.bonus);
     const rank=x=>{const p=x.it.id!=null&&ps.find(z=>String(z.id)===String(x.it.id));if(!p)return 1;const s=estado(Number(p.pricePurchase)||0,costoNuevo(x.it,p,S.modo).costo).k;return s==='igual'?2:0};
-    vis.sort((a,b)=>rank(a)-rank(b));
-    let cambios=0,iguales=0,sin=0;
-    vis.forEach(x=>{const r=rank(x);if(r===0)cambios++;else if(r===1)sin++;else iguales++});
-    b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' con cambio</span><span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span>'+(S.grupos.length?'<span class="fp-s-bon">🎁 '+S.grupos.length+' bonificación'+(S.grupos.length>1?'es':'')+'</span>':'')+'</div>'+
+    if(!S.orden)S.orden={};let nextPos=Object.keys(S.orden).length;
+    vis.slice().sort((a,b)=>rank(a)-rank(b)).forEach(x=>{if(S.orden[x.i]==null)S.orden[x.i]=nextPos++});
+    vis.sort((a,b)=>S.orden[a.i]-S.orden[b.i]); // el orden no cambia mientras revisas
+    let cambios=0,iguales=0,sin=0,hechos=0,dejados=0;
+    vis.forEach(x=>{const k=estadoFila(x.it,ps);if(k==='pend')cambios++;else if(k==='sin')sin++;else if(k==='hecho')hechos++;else if(k==='dejado')dejados++;else iguales++});
+    b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' por revisar</span>'+(hechos?'<span class="fp-s-igual">✅ '+hechos+' actualizado'+(hechos>1?'s':'')+'</span>':'')+(dejados?'<span class="fp-s-sin">👍 '+dejados+' sin cambiar</span>':'')+'<span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span>'+(S.grupos.length?'<span class="fp-s-bon">🎁 '+S.grupos.length+' bonificación'+(S.grupos.length>1?'es':'')+'</span>':'')+'</div>'+
       '<label class="fp-modo">Precios de la factura:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA)</option><option value="iva">Con IVA incluido</option></select></label>'+
       '<p class="fp-note">Leído con: <b>'+escH(S.lectorUsado||'')+'</b></p>'+cuadreHtml()+S.grupos.map(grupoHtml).join('')+
       '<p class="fp-note">El costo real sale del <b>VALOR</b> de cada línea (ya trae el descuento). Las bonificaciones se reparten entre todos los sabores de esa familia. Revisa que cada línea esté asociada al producto correcto; la app recuerda tus asociaciones.</p>'+
@@ -384,6 +397,9 @@
     b.querySelectorAll('.fp-pin').forEach(inp=>inp.onchange=()=>{const v=Math.round(Number(inp.value));const it=S.items[inp.dataset.i];if(v>0){it.price=v;it.value=it.qty?v*it.qty:null;it.disc=0;it.sure=true;pintarResultados()}});
     b.querySelectorAll('.fp-caja').forEach(c=>c.onchange=()=>{S.items[c.dataset.i].porCaja=c.checked;pintarResultados()});
     b.querySelectorAll('.fp-edit').forEach(btn=>btn.onclick=()=>irAEditar(S.items[btn.dataset.i]));
+    b.querySelectorAll('.fp-keep').forEach(btn=>btn.onclick=()=>{S.items[btn.dataset.i].dejar=true;pintarResultados()});
+    b.querySelectorAll('.fp-undo').forEach(btn=>btn.onclick=()=>{S.items[btn.dataset.i].dejar=false;pintarResultados()});
+    const foot=S.modal.querySelector('.fp-cancel');if(foot)foot.textContent=cambios?'Salir ('+(cambios>1?'quedan ':'queda ')+cambios+' por revisar)':'✔️ Terminar revisión';
     b.querySelectorAll('.fp-del').forEach(btn=>btn.onclick=()=>{S.items[btn.dataset.i].omitir=true;pintarResultados()});
     b.querySelectorAll('.fp-gon').forEach(c=>c.onchange=()=>{S.off[c.dataset.k]=!c.checked;pintarResultados()});
     b.querySelectorAll('.fp-delbon').forEach(btn=>btn.onclick=()=>{S.items=S.items.filter(x=>!(x.manual&&(x.key===btn.dataset.k)));pintarResultados()});
@@ -416,10 +432,15 @@
     // Barra para volver a la factura, con el precio sugerido a la vista
     quitarBarra();
     const bar=document.createElement('div');bar.className='fp-volver';
-    bar.innerHTML='<div><small>Factura · '+escH(p.name)+'</small><b>Nuevo costo: '+pesos(nuevo)+'</b> <span>(antes '+pesos(p.pricePurchase)+')</span></div><div class="fp-vbtns"><button type="button" class="primary fp-vback">↩ Volver a la factura</button><button type="button" class="secondary fp-vx" aria-label="Terminar revisión">✕</button></div>';
+    bar.innerHTML='<div><small>Factura · '+escH(p.name)+'</small><b>Nuevo costo: '+pesos(nuevo)+'</b> <span>(antes '+pesos(p.pricePurchase)+')</span><small>Al tocar Guardar vuelves solo a la factura</small></div><div class="fp-vbtns"><button type="button" class="primary fp-vback">↩ Volver a la factura</button><button type="button" class="secondary fp-vx">Terminar</button></div>';
     document.body.appendChild(bar);S.volverBar=bar;
-    bar.querySelector('.fp-vback').onclick=()=>{try{if(typeof resetProductForm==='function')resetProductForm();const c=document.getElementById('cancelProduct');if(c)c.classList.add('hidden')}catch(_){}abrir()};
-    bar.querySelector('.fp-vx').onclick=()=>{S.items=[];cerrarTodo()};
+    const volver=()=>{const sv=document.getElementById('saveProduct');if(sv&&S.onSave)sv.removeEventListener('click',S.onSave);S.onSave=null;try{if(typeof resetProductForm==='function')resetProductForm();const c=document.getElementById('cancelProduct');if(c)c.classList.add('hidden')}catch(_){}abrir();setTimeout(()=>{const row=S.modal&&S.modal.querySelector('.fp-edit[data-i="'+S.items.indexOf(it)+'"],.fp-undo[data-i="'+S.items.indexOf(it)+'"]');const art=row&&row.closest('.fp-row');if(art){art.scrollIntoView({block:'center'});art.classList.add('fp-flash')}},150)};
+    bar.querySelector('.fp-vback').onclick=volver;
+    bar.querySelector('.fp-vx').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' de la factura sin revisar. ¿Terminar igual? Los precios que ya guardaste quedan guardados.'))return;const sv=document.getElementById('saveProduct');if(sv&&S.onSave)sv.removeEventListener('click',S.onSave);S.items=[];cerrarTodo()};
+    // Al guardar el producto, vuelve solo a la factura con la línea marcada ✅
+    const sv=document.getElementById('saveProduct');if(sv){if(S.onSave)sv.removeEventListener('click',S.onSave);
+      S.onSave=()=>setTimeout(()=>{const st=(document.getElementById('productStatus')||{}).textContent||'';if(/guardado/i.test(st))volver()},350);
+      sv.addEventListener('click',S.onSave)}
     setTimeout(()=>{const inp=document.getElementById('productBuy');if(!inp)return;inp.scrollIntoView({behavior:'smooth',block:'center'});inp.focus({preventScroll:true});try{inp.select()}catch(_){}},450);
   }
 
