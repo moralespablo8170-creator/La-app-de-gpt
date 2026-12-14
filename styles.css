@@ -431,3 +431,7 @@
 .fp-foot{margin-top:12px;position:sticky;bottom:0;background:#fff;padding-top:6px}.fp-foot button{width:100%}
 .fp-volver{position:fixed;left:10px;right:10px;bottom:84px;z-index:20500;background:#102b5c;color:#fff;border-radius:14px;padding:10px 12px;display:flex;gap:8px;align-items:center;justify-content:space-between;box-shadow:0 8px 30px #0005}
 .fp-volver small{display:block;color:#bfdbfe;font-size:11px}.fp-volver b{font-size:15px}.fp-volver span{font-size:12px;color:#cbd5e1}.fp-vbtns{display:flex;gap:6px}.fp-vbtns button{min-height:40px;padding:8px 10px;font-size:12px}
+/* Aplicar precio a todos los sabores */
+.all-flavors{grid-column:1/-1;display:flex!important;gap:10px;align-items:flex-start;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;font-weight:600}
+.all-flavors input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none}.all-flavors small{display:block;color:#475569;font-weight:500;margin-top:3px}
+.all-flavors.hidden{display:none!important}
