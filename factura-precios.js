@@ -23,37 +23,49 @@
     if(/^\d+$/.test(t))return Number(t);
     return null;
   }
-  const SKIP=/\b(total|subtotal|sub total|neto|iva|exento|rut|r\.u\.t|fecha|factura|giro|direccion|comuna|ciudad|telefono|fono|vendedor|condicion|pago|vencimiento|timbre|resolucion|sii|folio|pagina|descuento global|monto|son:|forma de pago|cliente|senor|razon social)\b/;
+  const SKIP=/\b(total|subtotal|sub total|neto|iva|exento|rut|r\.u\.t|fecha|factura|giro|direccion|comuna|ciudad|telefono|fono|vendedor|condicion|pago|vencimiento|timbre|resolucion|sii|folio|pagina|descuento global|monto|son|forma de pago|cliente|senor|senores|razon social|observacion|codigo|descripcion)\b/;
+  const UNITS=/^(dp|bu|cj|un|und|unid|disp|display|caja|pq|pqt|pk|pack|bl|bls|bolsa|tira|fardo)$/i;
+  // Lee una línea de factura: CANT · UNID · P.UNITARIO · (DESCTO % / DESCTO $) · VALOR.
+  // El costo real es VALOR ÷ CANT (ya trae el descuento). Las líneas "BONIF." son regalos (ej. 3 DP a $1).
   function parseLine(raw){
     const line=String(raw||'').replace(/[|_]/g,' ').replace(/\s+/g,' ').trim();
     if(line.length<5)return null;
     const n=nrm(line);
-    if(SKIP.test(n))return null;
-    const toks=line.split(' ');const nums=[];const words=[];
+    const bonus=/\bbonif/.test(n);
+    if(!bonus&&SKIP.test(n))return null;
+    const toks=line.split(' ');const nums=[];const words=[];let unit='';
     toks.forEach((t,i)=>{
-      const clean=t.replace(/[^\d.,$]/g,'');
+      const clean=t.replace(/^\$/,'');
       const onlyDigits=/^\$?[\d.,]+$/.test(t);
-      if(onlyDigits&&/^\d{7,}$/.test(clean.replace(/^\$/,'')))return; // códigos de barra / códigos largos
+      if(onlyDigits&&/^\d{7,}$/.test(clean))return; // códigos largos
+      if(onlyDigits&&i===0&&toks[1]&&/[a-z]{2,}/i.test(toks[1]))return; // código al inicio de la línea
       const v=onlyDigits?parseNum(t):null;
-      if(v!=null)nums.push({v,i});else if(/[a-zñáéíóú]{2,}/i.test(t))words.push(t);
-      else if(/\d/.test(t)&&/[a-z]/i.test(t))words.push(t); // "45gr", "x12"
+      if(v!=null){nums.push({v,i});return}
+      const u=t.replace(/[.:]/g,'');
+      if(nums.length&&UNITS.test(u)){unit=u.toUpperCase();return}
+      if(/[a-zñáéíóú]{2,}/i.test(t)||(/\d/.test(t)&&/[a-z]/i.test(t)))words.push(t);
     });
     const desc=words.join(' ').trim();
     if(desc.replace(/[^a-zñ]/gi,'').length<3||nums.length<1)return null;
-    // Busca cantidad × precio ≈ total (lo más confiable)
+    const pm=desc.match(/(\d+)\s*x\s*(\d+)\s*x\s*\d/i);const pack=pm?Number(pm[2]):null;
+    // Busca CANT × P.UNIT − DESCTO$ ≈ VALOR
     let best=null;
     for(let a=0;a<nums.length;a++)for(let b=a+1;b<nums.length;b++)for(let c=b+1;c<nums.length;c++){
-      const q=nums[a].v,p=nums[b].v,t=nums[c].v;
-      if(!(q>0&&q<=5000&&p>=1&&t>=p))continue;
-      const tol=Math.max(3,t*0.03);
-      if(Math.abs(q*p-t)<=tol){if(!best||c>best.c)best={q,p,t,c}}
+      const q=nums[a].v,pr=nums[b].v,t=nums[c].v;
+      if(!(Number.isInteger(q)&&q>0&&q<=5000&&pr>=1&&t>0))continue;
+      const tol=Math.max(3,t*0.01);
+      const take=(d,score)=>{if(!best||score>best.score||(score===best.score&&c>best.c))best={q,pr,t,d,c,score}};
+      if(Math.abs(q*pr-t)<=tol)take(0,2);
+      else for(let e=b+1;e<nums.length;e++){if(e===c)continue;const d=nums[e].v;if(d>0&&Math.abs(q*pr-d-t)<=tol){take(d,1);break}}
     }
-    if(best)return{line,desc,qty:best.q,price:Math.round(best.p),sure:true};
-    // Sin total que cuadre: se toma el penúltimo número (o el único) como precio, a revisar.
+    if(best)return{line,desc,unit,pack,bonus,qty:best.q,list:Math.round(best.pr),disc:Math.round(best.d),value:Math.round(best.t),price:Math.round(best.t/best.q),sure:true};
+    if(bonus)return null;
+    // Sin VALOR que cuadre: precio lista a revisar
+    if(nums.length>=2&&Number.isInteger(nums[0].v)&&nums[0].v>0&&nums[0].v<=5000&&nums[1].v>=10)return{line,desc,unit,pack,bonus,qty:nums[0].v,list:Math.round(nums[1].v),disc:0,value:Math.round(nums[0].v*nums[1].v),price:Math.round(nums[1].v),sure:false};
     const vals=nums.map(x=>x.v).filter(v=>v>=10);
     if(!vals.length)return null;
     const price=vals.length>=2?vals[vals.length-2]:vals[0];
-    return{line,desc,qty:null,price:Math.round(price),sure:false};
+    return{line,desc,unit,pack,bonus,qty:null,list:Math.round(price),disc:0,value:null,price:Math.round(price),sure:false};
   }
   function parseText(text){return String(text||'').split(/\r?\n/).map(parseLine).filter(Boolean)}
 
@@ -86,14 +98,39 @@
   const esTabaco=p=>/\btabaco\b/.test(nrm(p.name));
   function costoNuevo(item,p,modo){
     const ivaF=(modo==='neto'&&!esTabaco(p))?IVA:1;
-    const unit=item.price*ivaF;
-    const pack=p.buyUnit&&p.buyUnit!=='unidad'?Math.max(1,Number(p.buyPack)||1):1;
-    if(item.porCaja===true&&pack>1)return{costo:Math.round(unit/pack),pack,porCaja:true,ivaF};
-    if(item.porCaja===false||pack===1)return{costo:Math.round(unit),pack,porCaja:false,ivaF};
-    // Automático: lo que quede más cerca del costo actual
+    const base=item._eff!=null?item._eff:item.price;
+    const unit=base*ivaF;
+    const appPack=p.buyUnit&&p.buyUnit!=='unidad'?Math.max(1,Number(p.buyPack)||1):1;
+    const pack=appPack>1?appPack:(item.pack>1?item.pack:1);
+    const etiqueta=appPack>1?p.buyUnit:(item.unit||'bulto');
+    if(item.porCaja===true&&pack>1)return{costo:Math.round(unit/pack),pack,porCaja:true,ivaF,etiqueta,base};
+    if(item.porCaja===false||pack===1)return{costo:Math.round(unit),pack,porCaja:false,ivaF,etiqueta,base};
     const actual=Number(p.pricePurchase)||0,u=Math.round(unit),c=Math.round(unit/pack);
-    const porCaja=actual>0?Math.abs(c-actual)<Math.abs(u-actual):false;
-    return{costo:porCaja?c:u,pack,porCaja,ivaF};
+    const porCaja=actual>0?Math.abs(c-actual)<Math.abs(u-actual):true;
+    return{costo:porCaja?c:u,pack,porCaja,ivaF,etiqueta,base};
+  }
+  // ---------- Bonificaciones: se reparten entre todos los productos de la misma familia ----------
+  const valorDe=x=>x.value!=null?x.value:Math.round((x.price||0)*(x.qty||0));
+  function claveDe(desc){const w=words(desc).filter(x=>!/^bonif/.test(x)&&!/\d/.test(x)&&x.length>=4);return w[0]||''}
+  function enFamilia(desc,key){if(!key)return false;return words(desc).some(w=>w.length>=4&&(w===key||w.startsWith(key)||key.startsWith(w)||lev(w,key)<=1))}
+  function calcularGrupos(){
+    S.items.forEach(it=>{it._eff=null;it._grupo=null});
+    const grupos=[];
+    S.items.filter(b=>b.bonus&&!b.omitir).forEach(b=>{
+      const key=b.key||claveDe(b.desc);
+      let g=grupos.find(x=>x.key===key);
+      if(!g){g={key,bonos:[],miembros:S.items.filter(it=>!it.bonus&&!it.omitir&&it.qty>0&&enFamilia(it.desc,key))};grupos.push(g)}
+      g.bonos.push(b);
+    });
+    grupos.forEach(g=>{
+      g.qtyPag=g.miembros.reduce((a,x)=>a+x.qty,0);g.qtyBon=g.bonos.reduce((a,x)=>a+(x.qty||0),0);
+      g.valPag=g.miembros.reduce((a,x)=>a+valorDe(x),0);g.valBon=g.bonos.reduce((a,x)=>a+(x.value||0),0);
+      g.sinBon=g.qtyPag>0?g.valPag/g.qtyPag:0;
+      g.prom=(g.qtyPag+g.qtyBon)>0?(g.valPag+g.valBon)/(g.qtyPag+g.qtyBon):0;
+      g.off=!!S.off[g.key];
+      if(!g.off&&g.miembros.length)g.miembros.forEach(x=>{x._eff=Math.round(g.prom);x._grupo=g});
+    });
+    S.grupos=grupos;
   }
   function estado(actual,nuevo){
     if(!(actual>0))return{k:'nuevo',txt:'Sin precio de compra en la app'};
@@ -123,7 +160,7 @@
   }
 
   // ---------- Pantalla ----------
-  const S={items:[],modo:'neto',modal:null,worker:null,cancelado:false,volverBar:null};
+  const S={items:[],modo:'neto',modal:null,worker:null,cancelado:false,volverBar:null,grupos:[],off:{}};
 
   function cerrarTodo(){
     S.cancelado=true;
@@ -170,7 +207,7 @@
       try{await S.worker.terminate()}catch(_){}S.worker=null;
       if(S.cancelado)return;
       const ps=catalogo();
-      S.items=parseText(r.data.text).map(it=>{const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});
+      S.items=parseText(r.data.text).map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});
       S.texto=r.data.text;
       pintarResultados();
     }catch(err){
@@ -184,43 +221,64 @@
   function filaHtml(it,i,ps){
     const p=it.id!=null?ps.find(x=>String(x.id)===String(it.id)):null;
     let calc='',st={k:'sin',txt:'Sin producto asociado'},btn='';
+    const u=it.unit||'und';
+    const linea=(it.disc?'Lista '+pesos(it.list)+' − descuento = <b>'+pesos(it.price)+'</b> por '+escH(u):'<b>'+pesos(it.price)+'</b> por '+escH(u))+(it._grupo?' · con bonificación <b>'+pesos(it._eff)+'</b>':'');
     if(p){
       const c=costoNuevo(it,p,S.modo);it._nuevo=c.costo;st=estado(Number(p.pricePurchase)||0,c.costo);
-      calc='<div class="fp-calc">Factura '+pesos(it.price)+(c.ivaF>1?' + IVA':'')+(c.porCaja?' ÷ '+c.pack+' und ('+escH(p.buyUnit)+')':'')+' = <b>'+pesos(c.costo)+'</b> c/u · En la app: <b>'+pesos(p.pricePurchase)+'</b></div>'+
-        (c.pack>1?'<label class="fp-mini"><input type="checkbox" class="fp-caja" data-i="'+i+'"'+(c.porCaja?' checked':'')+'> El precio de la factura es por '+escH(p.buyUnit)+' de '+c.pack+' und</label>':'');
+      calc='<div class="fp-calc">'+linea+'<br>'+pesos(c.base)+(c.ivaF>1?' + IVA':'')+(c.porCaja?' ÷ '+c.pack+' und':'')+' = <b>'+pesos(c.costo)+'</b> c/u · En la app: <b>'+pesos(p.pricePurchase)+'</b></div>'+
+        (c.pack>1?'<label class="fp-mini"><input type="checkbox" class="fp-caja" data-i="'+i+'"'+(c.porCaja?' checked':'')+'> El precio es por '+escH(c.etiqueta)+' de '+c.pack+' und</label>':'');
       if(st.k==='sube'||st.k==='baja'||st.k==='nuevo')btn='<button type="button" class="primary fp-edit" data-i="'+i+'">✏️ Cambiar precio</button>';
-    }
+    }else calc='<div class="fp-calc">'+linea+'</div>';
     const cand=candidatos(it.desc,ps);
     const opts='<option value="">— Elegir producto —</option>'+(p&&!cand.some(c=>String(c.p.id)===String(p.id))?'<option value="'+escH(p.id)+'" selected>'+escH(p.name)+'</option>':'')+cand.map(c=>'<option value="'+escH(c.p.id)+'"'+(p&&String(c.p.id)===String(p.id)?' selected':'')+'>'+escH(c.p.name)+'</option>').join('')+'<option value="__buscar">🔎 Buscar otro…</option><option value="__omitir">No es un producto (ocultar)</option>';
-    return '<article class="fp-row fp-'+st.k+'"><div class="fp-desc">🧾 '+escH(it.desc)+(it.qty?' <small>· '+it.qty+' und</small>':'')+(it.sure?'':' <small class="fp-dudoso">· precio a revisar</small>')+'</div>'+
-      '<div class="fp-match"><select class="fp-prod" data-i="'+i+'">'+opts+'</select><label class="fp-price">Precio factura<input type="number" inputmode="numeric" min="0" step="1" class="fp-pin" data-i="'+i+'" value="'+escH(it.price)+'"></label></div>'+
-      calc+'<div class="fp-st">'+escH(st.txt)+'</div>'+btn+'</article>';
+    return '<article class="fp-row fp-'+st.k+'"><div class="fp-desc">🧾 '+escH(it.desc)+(it.qty?' <small>· '+it.qty+' '+escH(u)+'</small>':'')+(it.sure?'':' <small class="fp-dudoso">· precio a revisar</small>')+'</div>'+
+      '<div class="fp-match"><select class="fp-prod" data-i="'+i+'">'+opts+'</select><label class="fp-price">Valor real c/'+escH(u)+'<input type="number" inputmode="numeric" min="0" step="1" class="fp-pin" data-i="'+i+'" value="'+escH(it.price)+'"></label></div>'+
+      calc+'<div class="fp-st">'+escH(st.txt)+'</div>'+btn+
+      (it._grupo?'':'<button type="button" class="ghost fp-addbon" data-i="'+i+'">🎁 Falta bonificación de este producto</button>')+'</article>';
+  }
+
+  function grupoHtml(g){
+    const u=(g.miembros[0]&&g.miembros[0].unit)||(g.bonos[0]&&g.bonos[0].unit)||'und';
+    const manual=g.bonos.filter(b=>b.manual);
+    const fam=g.key.charAt(0).toUpperCase()+g.key.slice(1);
+    if(!g.miembros.length)return '<div class="fp-grupo fp-grupo-warn">🎁 <b>Bonificación '+escH(fam)+'</b>: '+g.qtyBon+' '+escH(u)+'. No encontré en esta factura los productos que bonifica; no se usa en el cálculo.'+(manual.length?' <button type="button" class="ghost fp-delbon" data-k="'+escH(g.key)+'">Quitar</button>':'')+'</div>';
+    return '<div class="fp-grupo'+(g.off?' fp-grupo-off':'')+'"><div>🎁 <b>Bonificación '+escH(fam)+'</b>: '+g.qtyBon+' '+escH(u)+' de regalo'+(manual.length?' ('+manual.reduce((a,b)=>a+b.qty,0)+' agregada'+(manual.length>1?'s':'')+' a mano)':'')+'</div>'+
+      '<div class="fp-gcalc">'+g.miembros.map(m=>escH(m.desc)+' · '+m.qty+' '+escH(m.unit||u)).join('<br>')+'</div>'+
+      '<div class="fp-gcalc">('+pesos(g.valPag)+(g.valBon?' + '+pesos(g.valBon):'')+') ÷ '+(g.qtyPag+g.qtyBon)+' '+escH(u)+' = <b>'+pesos(g.prom)+'</b> neto por '+escH(u)+' para todos <small>(sin bonificación: '+pesos(g.sinBon)+')</small></div>'+
+      '<label class="fp-mini"><input type="checkbox" class="fp-gon" data-k="'+escH(g.key)+'"'+(g.off?'':' checked')+'> Usar esta bonificación en el precio</label>'+
+      (manual.length?'<button type="button" class="ghost fp-delbon" data-k="'+escH(g.key)+'">Quitar bonificación agregada a mano</button>':'')+'</div>';
   }
 
   function pintarResultados(){
     if(!S.modal)return;
+    calcularGrupos();
     const b=S.modal.querySelector('.fp-body'),ps=catalogo();
-    const vis=S.items.map((it,i)=>({it,i})).filter(x=>!x.it.omitir);
-    // Primero los que cambiaron, luego sin producto, luego iguales
+    const vis=S.items.map((it,i)=>({it,i})).filter(x=>!x.it.omitir&&!x.it.bonus);
     const rank=x=>{const p=x.it.id!=null&&ps.find(z=>String(z.id)===String(x.it.id));if(!p)return 1;const s=estado(Number(p.pricePurchase)||0,costoNuevo(x.it,p,S.modo).costo).k;return s==='igual'?2:0};
     vis.sort((a,b)=>rank(a)-rank(b));
     let cambios=0,iguales=0,sin=0;
     vis.forEach(x=>{const r=rank(x);if(r===0)cambios++;else if(r===1)sin++;else iguales++});
-    b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' con cambio</span><span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span></div>'+
+    b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' con cambio</span><span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span>'+(S.grupos.length?'<span class="fp-s-bon">🎁 '+S.grupos.length+' bonificación'+(S.grupos.length>1?'es':'')+'</span>':'')+'</div>'+
       '<label class="fp-modo">Precios de la factura:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA)</option><option value="iva">Con IVA incluido</option></select></label>'+
-      '<p class="fp-note">Revisa que cada línea esté asociada al producto correcto y que el precio leído sea el de la factura; puedes corregirlo. La app recuerda tus asociaciones para la próxima factura.</p>'+
+      S.grupos.map(grupoHtml).join('')+
+      '<p class="fp-note">El costo real sale del <b>VALOR</b> de cada línea (ya trae el descuento). Las bonificaciones se reparten entre todos los sabores de esa familia. Revisa que cada línea esté asociada al producto correcto; la app recuerda tus asociaciones.</p>'+
       vis.map(x=>filaHtml(x.it,x.i,ps)).join(''):'<div class="fp-warn">No encontré líneas de productos con precio en la foto. Prueba con una foto más cerca, derecha y con buena luz.</div>')+
       '<button type="button" class="secondary wide fp-otra">📷 Leer otra foto</button>'+
       (S.texto?'<details class="fp-raw"><summary>Ver texto leído de la foto</summary><pre>'+escH(S.texto)+'</pre></details>':'');
     const sel=b.querySelector('.fp-sel-modo');if(sel){sel.value=S.modo;sel.onchange=()=>{S.modo=sel.value;pintarResultados()}}
-    b.querySelector('.fp-otra').onclick=()=>{S.items=[];S.texto='';pintarInicio()};
+    b.querySelector('.fp-otra').onclick=()=>{S.items=[];S.texto='';S.off={};pintarInicio()};
     b.querySelectorAll('.fp-prod').forEach(s=>s.onchange=()=>{const it=S.items[s.dataset.i];
       if(s.value==='__omitir'){it.omitir=true;pintarResultados();return}
       if(s.value==='__buscar'){buscarProducto(it);return}
       it.id=s.value||null;it.porCaja=null;if(it.id)saveAlias(it.desc,it.id);pintarResultados()});
-    b.querySelectorAll('.fp-pin').forEach(inp=>inp.onchange=()=>{const v=Math.round(Number(inp.value));if(v>0){S.items[inp.dataset.i].price=v;S.items[inp.dataset.i].sure=true;pintarResultados()}});
+    b.querySelectorAll('.fp-pin').forEach(inp=>inp.onchange=()=>{const v=Math.round(Number(inp.value));const it=S.items[inp.dataset.i];if(v>0){it.price=v;it.value=it.qty?v*it.qty:null;it.disc=0;it.sure=true;pintarResultados()}});
     b.querySelectorAll('.fp-caja').forEach(c=>c.onchange=()=>{S.items[c.dataset.i].porCaja=c.checked;pintarResultados()});
     b.querySelectorAll('.fp-edit').forEach(btn=>btn.onclick=()=>irAEditar(S.items[btn.dataset.i]));
+    b.querySelectorAll('.fp-gon').forEach(c=>c.onchange=()=>{S.off[c.dataset.k]=!c.checked;pintarResultados()});
+    b.querySelectorAll('.fp-delbon').forEach(btn=>btn.onclick=()=>{S.items=S.items.filter(x=>!(x.manual&&(x.key===btn.dataset.k)));pintarResultados()});
+    b.querySelectorAll('.fp-addbon').forEach(btn=>btn.onclick=()=>{const it=S.items[btn.dataset.i];const key=claveDe(it.desc);
+      const n=Math.round(Number(prompt('¿Cuántos '+(it.unit||'und')+' de bonificación corresponden a '+(key||it.desc)+'? (por ejemplo, los que llegan en otra factura)','')));
+      if(!(n>0))return;S.items.push({desc:'BONIF. agregada a mano · '+(key||it.desc),bonus:true,manual:true,key:key||nrm(it.desc),qty:n,value:0,price:0,unit:it.unit});pintarResultados()});
   }
 
   function buscarProducto(it){
@@ -262,5 +320,5 @@
     ref.parentNode.insertBefore(b,ref);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(ponerBoton,0));else setTimeout(ponerBoton,0);
-  window.FacturaPrecios={abrir,_test:{parseNum,parseLine,parseText,sim,costoNuevo,estado}};
+  window.FacturaPrecios={abrir,_test:{parseNum,parseLine,parseText,sim,costoNuevo,estado,S,calcularGrupos}};
 })();

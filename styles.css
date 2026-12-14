@@ -435,3 +435,7 @@
 .all-flavors{grid-column:1/-1;display:flex!important;gap:10px;align-items:flex-start;background:#eff6ff;border:1px solid #bfdbfe;border-radius:12px;padding:10px;font-weight:600}
 .all-flavors input{width:22px;height:22px;min-height:0;margin:2px 0 0;flex:none}.all-flavors small{display:block;color:#475569;font-weight:500;margin-top:3px}
 .all-flavors.hidden{display:none!important}
+.fp-s-bon{background:#fef3c7;color:#92400e}
+.fp-grupo{background:#fffbeb;border:1px solid #fcd34d;border-radius:12px;padding:10px;margin:8px 0;font-size:13px}.fp-grupo-off{opacity:.6}.fp-grupo-warn{background:#f1f5f9;border-color:#cbd5e1}
+.fp-gcalc{font-size:12px;color:#334155;margin-top:6px}.fp-gcalc small{color:#64748b}
+.fp-addbon,.fp-delbon{font-size:12px!important;min-height:34px!important;color:#92400e!important;padding:6px 0!important;text-decoration:underline}
