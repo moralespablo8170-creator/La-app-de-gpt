@@ -441,3 +441,5 @@
 .fp-addbon,.fp-delbon{font-size:12px!important;min-height:34px!important;color:#92400e!important;padding:6px 0!important;text-decoration:underline}
 .fp-rowbtns{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}.fp-del{font-size:12px!important;min-height:34px!important;color:#b91c1c!important;padding:6px 0!important;text-decoration:underline}
 .fp-check{border-radius:12px;padding:9px 10px;font-size:13px;margin:8px 0}.fp-check-ok{background:#dcfce7;color:#166534}.fp-check-warn{background:#fef3c7;color:#78350f}
+.fp-gem{background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:10px;margin:10px 0;font-size:13px}.fp-gem summary{font-weight:800;cursor:pointer}.fp-ok{color:#15803d}
+.fp-steps{padding-left:18px;margin:8px 0;line-height:1.5}.fp-steps a{color:#1d4ed8;font-weight:700}.fp-keybtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}

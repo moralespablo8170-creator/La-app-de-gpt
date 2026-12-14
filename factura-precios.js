@@ -214,22 +214,85 @@
     pintarInicio();
   }
 
-  function pintarInicio(){
-    const b=S.modal.querySelector('.fp-body');
-    b.innerHTML='<p class="fp-note">Saca una foto de la factura que te llegó, con buena luz, derecha y que se vean bien las líneas de productos. La app la lee y te avisa qué precios cambiaron. <b>No se modifica nada sin que tú lo confirmes.</b></p>'+
-      '<label class="fp-modo">Los precios de la factura vienen:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA) — lo normal en facturas</option><option value="iva">Con IVA incluido</option></select></label>'+
-      '<div class="fp-pick"><label class="primary fp-btn">📷 Tomar foto<input type="file" accept="image/*" capture="environment" class="fp-cam" hidden></label><label class="secondary fp-btn">🖼️ Elegir de la galería<input type="file" accept="image/*" class="fp-gal" hidden></label></div>'+
-      '<p class="fp-note">La primera vez necesita internet para descargar el lector de texto (unos 3 MB).</p>';
-    const sel=b.querySelector('.fp-sel-modo');sel.value=S.modo;sel.onchange=()=>{S.modo=sel.value};
-    const go=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)leer(f)};
-    b.querySelector('.fp-cam').onchange=go;b.querySelector('.fp-gal').onchange=go;
+  // ---------- Gemini (lectura con inteligencia artificial de Google) ----------
+  // La clave se guarda SOLO en este teléfono (no empieza con "zipper", así que no va a la nube ni a los respaldos).
+  const GEM_KEY='claveGeminiLocal',LECTOR_KEY='lectorFacturaLocal';
+  const GEM_MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-flash-latest'];
+  const leerLS=k=>{try{return localStorage.getItem(k)||''}catch(_){return ''}};
+  const ponerLS=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(_){}};
+  const GEM_PROMPT='Eres un lector de facturas chilenas de proveedores. Extrae SOLO las líneas de productos de la tabla de detalle. '+
+    'No incluyas encabezado, dirección, RUT, giro, observaciones, códigos sueltos, "SON:", totales ni pie de página. '+
+    'Para cada línea entrega: descripcion (tal como aparece), cantidad (CANT.), unidad (UNID., ej. DP, BU, CJ, UN), precio_unitario (P.UNITARIO), '+
+    'descuento_pesos (DESCTO $, 0 si no hay), valor (columna VALOR o TOTAL de la línea) y es_bonificacion (true si la línea dice BONIF, bonificación o es regalo). '+
+    'Números chilenos: el punto separa miles (11.023 = 11023) y la coma separa decimales (6.562,0 = 6562). '+
+    'Ojo: en algunas facturas los números están impresos medio renglón más abajo que la descripción; asigna cada fila de números a la descripción correcta, '+
+    'comprobando que cantidad × precio_unitario − descuento_pesos = valor. Entrega también monto_neto (Monto Neto de la factura).';
+  const GEM_SCHEMA={type:'OBJECT',properties:{lineas:{type:'ARRAY',items:{type:'OBJECT',properties:{descripcion:{type:'STRING'},cantidad:{type:'NUMBER'},unidad:{type:'STRING'},precio_unitario:{type:'NUMBER'},descuento_pesos:{type:'NUMBER'},valor:{type:'NUMBER'},es_bonificacion:{type:'BOOLEAN'}},required:['descripcion','cantidad','precio_unitario','valor']}},monto_neto:{type:'NUMBER'}},required:['lineas']};
+  async function fotoJpeg(file){
+    let bmp;try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'})}catch(_){bmp=await new Promise((ok,fail)=>{const im=new Image();im.onload=()=>ok(im);im.onerror=fail;im.src=URL.createObjectURL(file)})}
+    const k=Math.min(1,2000/Math.max(bmp.width,bmp.height)),cv=document.createElement('canvas');cv.width=Math.round(bmp.width*k);cv.height=Math.round(bmp.height*k);
+    cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',0.88).split(',')[1];
+  }
+  async function leerConGemini(file,set){
+    const key=leerLS(GEM_KEY);if(!key)throw new Error('Falta la clave de Gemini');
+    set('Preparando la foto…',0.1);const b64=await fotoJpeg(file);
+    const body=JSON.stringify({contents:[{parts:[{text:GEM_PROMPT},{inlineData:{mimeType:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',responseSchema:GEM_SCHEMA,temperature:0}});
+    let ultimo='';
+    for(const m of GEM_MODELS){
+      if(S.cancelado)return null;
+      set('Gemini está leyendo la factura…',0.35);
+      let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body})}catch(e){throw new Error('Sin conexión a internet')}
+      if(r.ok){const j=await r.json();const txt=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('');set('Ordenando las líneas…',0.95);return{json:JSON.parse(txt),texto:txt,modelo:m}}
+      let msg='';try{msg=(await r.json()).error?.message||''}catch(_){}
+      if(r.status===400&&/api key|API_KEY/i.test(msg))throw new Error('La clave de Gemini no es válida. Revísala en ⚙️ Clave de Gemini');
+      if(r.status===403)throw new Error('La clave de Gemini no tiene permiso. Crea una nueva en Google AI Studio');
+      if(r.status===429){ultimo='Se alcanzó el límite gratis de Gemini por ahora. Espera un rato o usa el lector básico';continue}
+      ultimo='Gemini respondió con error '+r.status+(msg?': '+msg:'');
+    }
+    throw new Error(ultimo||'Gemini no respondió');
+  }
+  function itemsDeGemini(j){
+    const items=(j.lineas||[]).map(l=>{
+      const desc=String(l.descripcion||'').trim(),q=Number(l.cantidad)||0,pr=Number(l.precio_unitario)||0,d=Number(l.descuento_pesos)||0;
+      let v=Number(l.valor);if(!(v>0)&&q>0&&pr>0)v=q*pr-d;
+      const bonus=!!l.es_bonificacion||/\bbonif/.test(nrm(desc));
+      const pm=desc.match(/(\d+)\s*x\s*(\d+)\s*x\s*\d/i);
+      const sure=q>0&&v>0&&Math.abs(q*pr-d-v)<=Math.max(3,v*0.01);
+      return{line:desc,desc,unit:String(l.unidad||'').toUpperCase().replace(/[^A-Z]/g,''),pack:pm?Number(pm[2]):null,bonus,qty:q||null,list:Math.round(pr),disc:Math.round(d),value:v>0?Math.round(v):null,price:q>0&&v>0?Math.round(v/q):Math.round(pr),sure};
+    }).filter(x=>x.desc&&(x.qty||x.price));
+    return{items,neto:Number(j.monto_neto)>0?Math.round(j.monto_neto):null};
   }
 
-  async function leer(file){
+  function pintarInicio(){
+    const b=S.modal.querySelector('.fp-body'),key=leerLS(GEM_KEY);
+    let lector=leerLS(LECTOR_KEY)||(key?'gemini':'basico');if(lector==='gemini'&&!key)lector='basico';
+    b.innerHTML='<p class="fp-note">Saca una foto de la factura que te llegó, <b>derecha, con buena luz y encuadrando la tabla de productos y el Monto Neto</b>. La app la lee y te avisa qué precios cambiaron. <b>No se modifica nada sin que tú lo confirmes.</b></p>'+
+      '<label class="fp-modo">Cómo leer la factura:<select class="fp-lector"><option value="gemini"'+(key?'':' disabled')+'>✨ Gemini (más preciso)'+(key?'':' · falta la clave')+'</option><option value="basico">Lector básico (sin clave, menos preciso)</option></select></label>'+
+      '<label class="fp-modo">Los precios de la factura vienen:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA) — lo normal en facturas</option><option value="iva">Con IVA incluido</option></select></label>'+
+      '<div class="fp-pick"><label class="primary fp-btn">📷 Tomar foto<input type="file" accept="image/*" capture="environment" class="fp-cam" hidden></label><label class="secondary fp-btn">🖼️ Elegir de la galería<input type="file" accept="image/*" class="fp-gal" hidden></label></div>'+
+      '<details class="fp-gem"'+(key?'':' open')+'><summary>⚙️ Clave de Gemini '+(key?'<span class="fp-ok">· guardada ✅</span>':'<span class="fp-dudoso">· no configurada</span>')+'</summary>'+
+      '<ol class="fp-steps"><li>Abre <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> e inicia sesión con tu cuenta de Google.</li><li>Toca <b>"Create API key"</b> (crear clave) y cópiala.</li><li>Pégala aquí abajo y toca <b>Guardar</b>.</li></ol>'+
+      '<input type="password" class="fp-key" placeholder="Pega aquí tu clave (empieza con AIza…)" autocomplete="off" value="'+escH(key)+'">'+
+      '<div class="fp-keybtns"><button type="button" class="primary fp-keysave">Guardar clave</button>'+(key?'<button type="button" class="secondary fp-keydel">Borrar clave</button>':'')+'</div>'+
+      '<p class="fp-note">La clave queda guardada solo en este teléfono. El plan gratis de Gemini tiene un límite diario que alcanza para tus facturas; Google puede usar las fotos enviadas en el plan gratis para mejorar sus productos.</p></details>';
+    const lec=b.querySelector('.fp-lector');lec.value=lector;lec.onchange=()=>ponerLS(LECTOR_KEY,lec.value);
+    const sel=b.querySelector('.fp-sel-modo');sel.value=S.modo;sel.onchange=()=>{S.modo=sel.value};
+    const go=e=>{const f=e.target.files&&e.target.files[0];e.target.value='';if(f)leer(f,lec.value)};
+    b.querySelector('.fp-cam').onchange=go;b.querySelector('.fp-gal').onchange=go;
+    b.querySelector('.fp-keysave').onclick=()=>{const v=b.querySelector('.fp-key').value.trim();if(!v){alert('Pega la clave primero.');return}ponerLS(GEM_KEY,v);ponerLS(LECTOR_KEY,'gemini');pintarInicio()};
+    const del=b.querySelector('.fp-keydel');if(del)del.onclick=()=>{if(confirm('¿Estás seguro que quieres borrar la clave de Gemini de este teléfono?')){ponerLS(GEM_KEY,'');ponerLS(LECTOR_KEY,'basico');pintarInicio()}};
+  }
+
+  async function leer(file,lector){
     const b=S.modal.querySelector('.fp-body');S.cancelado=false;
     b.innerHTML='<div class="fp-progress"><p class="fp-ptxt">Preparando la foto…</p><div class="fp-bar"><i style="width:3%"></i></div></div>';
     const set=(t,p)=>{if(!S.modal)return;const x=S.modal.querySelector('.fp-ptxt'),bar=S.modal.querySelector('.fp-bar i');if(x)x.textContent=t;if(bar&&p!=null)bar.style.width=Math.max(3,Math.round(p*100))+'%'};
+    const terminar=(leido,texto)=>{const ps=catalogo();S.neto=leido.neto;S.items=leido.items.map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});const usados=new Set(S.items.filter(x=>x.id!=null).map(x=>String(x.id)));S.items.forEach(it=>{if(it.bonus||it.id!=null)return;const c=candidatos(it.desc,ps).find(c=>!usados.has(String(c.p.id))&&c.s>=0.25);if(c){it.id=c.p.id;it.score=c.s;usados.add(String(c.p.id))}});S.texto=texto;S.off={};pintarResultados()};
     try{
+      if(lector==='gemini'&&leerLS(GEM_KEY)){
+        const r=await leerConGemini(file,set);if(!r||S.cancelado)return;
+        S.lectorUsado='Gemini';terminar(itemsDeGemini(r.json),r.texto);return;
+      }
       const cv=await prepararImagen(file);if(S.cancelado)return;
       set('Cargando el lector de texto…',0.08);
       const T=await cargarTesseract();if(S.cancelado)return;
@@ -239,14 +302,11 @@
       const r=await S.worker.recognize(cv);
       try{await S.worker.terminate()}catch(_){}S.worker=null;
       if(S.cancelado)return;
-      const ps=catalogo();
-      const leido=parseText(r.data.text);S.neto=leido.neto;S.items=leido.items.map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});
-      S.texto=r.data.text;
-      pintarResultados();
+      S.lectorUsado='básico';terminar(parseText(r.data.text),r.data.text);
     }catch(err){
       try{S.worker&&S.worker.terminate()}catch(_){}S.worker=null;
       if(S.cancelado)return;
-      b.innerHTML='<div class="fp-warn">No se pudo leer la factura: '+escH(err&&err.message||err)+'.<br>Revisa tu conexión a internet e inténtalo de nuevo.</div><button type="button" class="primary wide fp-retry">Intentar con otra foto</button>';
+      b.innerHTML='<div class="fp-warn">No se pudo leer la factura: '+escH(err&&err.message||err)+'.</div><button type="button" class="primary wide fp-retry">Volver a intentar</button>';
       b.querySelector('.fp-retry').onclick=pintarInicio;
     }
   }
@@ -300,7 +360,7 @@
     vis.forEach(x=>{const r=rank(x);if(r===0)cambios++;else if(r===1)sin++;else iguales++});
     b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' con cambio</span><span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span>'+(S.grupos.length?'<span class="fp-s-bon">🎁 '+S.grupos.length+' bonificación'+(S.grupos.length>1?'es':'')+'</span>':'')+'</div>'+
       '<label class="fp-modo">Precios de la factura:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA)</option><option value="iva">Con IVA incluido</option></select></label>'+
-      cuadreHtml()+S.grupos.map(grupoHtml).join('')+
+      '<p class="fp-note">Leído con: <b>'+escH(S.lectorUsado||'')+'</b></p>'+cuadreHtml()+S.grupos.map(grupoHtml).join('')+
       '<p class="fp-note">El costo real sale del <b>VALOR</b> de cada línea (ya trae el descuento). Las bonificaciones se reparten entre todos los sabores de esa familia. Revisa que cada línea esté asociada al producto correcto; la app recuerda tus asociaciones.</p>'+
       vis.map(x=>filaHtml(x.it,x.i,ps)).join(''):'<div class="fp-warn">No encontré líneas de productos con precio en la foto. Prueba con una foto más cerca, derecha y con buena luz.</div>')+
       '<button type="button" class="secondary wide fp-otra">📷 Leer otra foto</button>'+
