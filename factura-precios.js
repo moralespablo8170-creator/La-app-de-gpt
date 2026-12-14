@@ -203,6 +203,11 @@
     if(S.modal){S.modal.remove();S.modal=null}
     quitarBarra();
   }
+  // Al salir de la revisión, deja el cursor en "Buscar producto", arriba de Productos.
+  function irABuscar(){
+    try{showView('products')}catch(_){}
+    setTimeout(()=>{const q=document.getElementById('productSearch');if(!q)return;window.scrollTo({top:0,behavior:'smooth'});setTimeout(()=>{q.focus({preventScroll:true});try{q.select()}catch(_){}},350)},80);
+  }
   function quitarBarra(){if(S.volverBar){S.volverBar.remove();S.volverBar=null}}
 
   function abrir(){
@@ -211,7 +216,7 @@
     const m=document.createElement('div');m.className='fp-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
     m.innerHTML='<div class="fp-panel"><div class="fp-top"><h2>📷 Revisar precios con la factura</h2></div><div class="fp-body"></div><div class="fp-foot"><button type="button" class="secondary fp-cancel">Salir</button><small class="fp-foot-note">Salir no deshace los precios que ya guardaste.</small></div></div>';
     document.body.appendChild(m);S.modal=m;
-    m.querySelector('.fp-cancel').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' con cambio sin revisar. ¿Salir igual? Los precios que ya guardaste quedan guardados.'))return;S.items=[];cerrarTodo()};
+    m.querySelector('.fp-cancel').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' con cambio sin revisar. ¿Salir igual? Los precios que ya guardaste quedan guardados.'))return;S.items=[];cerrarTodo();irABuscar()};
     pintarInicio();
   }
 
@@ -436,7 +441,7 @@
     document.body.appendChild(bar);S.volverBar=bar;
     const volver=()=>{const sv=document.getElementById('saveProduct');if(sv&&S.onSave)sv.removeEventListener('click',S.onSave);S.onSave=null;try{if(typeof resetProductForm==='function')resetProductForm();const c=document.getElementById('cancelProduct');if(c)c.classList.add('hidden')}catch(_){}abrir();setTimeout(()=>{const row=S.modal&&S.modal.querySelector('.fp-edit[data-i="'+S.items.indexOf(it)+'"],.fp-undo[data-i="'+S.items.indexOf(it)+'"]');const art=row&&row.closest('.fp-row');if(art){art.scrollIntoView({block:'center'});art.classList.add('fp-flash')}},150)};
     bar.querySelector('.fp-vback').onclick=volver;
-    bar.querySelector('.fp-vx').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' de la factura sin revisar. ¿Terminar igual? Los precios que ya guardaste quedan guardados.'))return;const sv=document.getElementById('saveProduct');if(sv&&S.onSave)sv.removeEventListener('click',S.onSave);S.items=[];cerrarTodo()};
+    bar.querySelector('.fp-vx').onclick=()=>{const pend=pendientes();if(pend&&!confirm('Quedan '+pend+' precio'+(pend>1?'s':'')+' de la factura sin revisar. ¿Terminar igual? Los precios que ya guardaste quedan guardados.'))return;const sv=document.getElementById('saveProduct');if(sv&&S.onSave)sv.removeEventListener('click',S.onSave);S.items=[];cerrarTodo();irABuscar()};
     // Al guardar el producto, vuelve solo a la factura con la línea marcada ✅
     const sv=document.getElementById('saveProduct');if(sv){if(S.onSave)sv.removeEventListener('click',S.onSave);
       S.onSave=()=>setTimeout(()=>{const st=(document.getElementById('productStatus')||{}).textContent||'';if(/guardado/i.test(st))volver()},350);
