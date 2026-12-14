@@ -115,14 +115,14 @@
     modal.innerHTML='<div class="ic-panel"><div class="ic-top"><h2>📋 Inventario para el contador</h2><button type="button" class="secondary ic-close" aria-label="Cerrar">✕</button></div>'+
       '<label>Fecha del inventario<input type="date" class="ic-fecha" value="'+fecha+'"></label><small class="muted-inline">Para el cierre de año usa el 31-12. El stock que se valoriza es el que la app tiene ahora.</small>'+
       '<div class="ic-avisos"></div><div class="ic-body"></div>'+
-      '<div class="ic-actions"><button type="button" class="primary ic-excel">📊 Enviar Excel con el detalle</button><button type="button" class="primary ic-pdf">📄 Ver y guardar PDF</button><button type="button" class="secondary ic-wsp">💬 Enviar totales por WhatsApp</button></div>'+
+      '<div class="ic-actions"><button type="button" class="primary ic-excel">📊 Enviar Excel con el detalle</button><button type="button" class="primary ic-pdf">📄 Ver y guardar PDF</button><button type="button" class="secondary ic-wsp">💬 Enviar totales por WhatsApp</button><button type="button" class="secondary ic-cancel">Cancelar · volver sin cambiar nada</button></div>'+
       '<p class="status ic-status"></p></div>';
     document.body.appendChild(modal);
     const $m=s=>modal.querySelector(s);
     const pintar=()=>{const r=calcular();$m('.ic-avisos').innerHTML=avisosHtml(r);$m('.ic-body').innerHTML=r.productos?resumenHtml(r,fecha):'<p class="muted">No hay productos con stock y precio de compra.</p>';return r};
     let r=pintar();
     const cerrar=()=>modal.remove();
-    $m('.ic-close').onclick=cerrar;
+    $m('.ic-close').onclick=cerrar;$m('.ic-cancel').onclick=cerrar;
     modal.addEventListener('click',e=>{if(e.target===modal)cerrar()});
     $m('.ic-fecha').onchange=e=>{fecha=e.target.value||hoyISO();r=pintar()};
     const estado=t=>{$m('.ic-status').textContent=t};
