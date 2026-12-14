@@ -14,60 +14,85 @@
 
   // ---------- Lectura de números y líneas ----------
   function parseNum(tok){
-    let t=String(tok).replace(/^\$/,'').replace(/[^\d.,]/g,'');
+    let t=String(tok).replace(/^\$/,'').replace(/[^\d.,]/g,'').replace(/[.,]+$/,'');
     if(!t||!/\d/.test(t))return null;
-    if(/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(t))return Number(t.replace(/\./g,'').replace(',','.'));
+    if(/^\d{1,3}(\.\d{3})+[.,]\d{1,2}$/.test(t))t=t.replace(/[.,]\d{1,2}$/,''); // 6.562,0 / 6.562.4 (error de lectura)
+    if(/^\d{1,3}(\.\d{3})+$/.test(t))return Number(t.replace(/\./g,''));
     if(/^\d{1,3}(,\d{3})+$/.test(t))return Number(t.replace(/,/g,''));
     if(/^\d+,\d{1,2}$/.test(t))return Number(t.replace(',','.'));
     if(/^\d+\.\d{1,2}$/.test(t))return Number(t);
     if(/^\d+$/.test(t))return Number(t);
     return null;
   }
-  const SKIP=/\b(total|subtotal|sub total|neto|iva|exento|rut|r\.u\.t|fecha|factura|giro|direccion|comuna|ciudad|telefono|fono|vendedor|condicion|pago|vencimiento|timbre|resolucion|sii|folio|pagina|descuento global|monto|son|forma de pago|cliente|senor|senores|razon social|observacion|codigo|descripcion)\b/;
+  const SKIP=/\b(total|subtotal|sub total|neto|iva|exento|rut|r\.u\.t|fecha|factura|giro|direccion|comuna|ciudad|telefono|fono|vendedor|condicion|pago|vencimiento|timbre|resolucion|sii|folio|pagina|descuento global|monto|son|forma de pago|cliente|senor|senores|razon social|observacion|codigo|descripcion|patente|chofer|transport|salida|llegada|verifique|electronic[oa]|occ|cond|giro|juntos|limitada|ventas)\b/;
   const UNITS=/^(dp|bu|cj|un|und|unid|disp|display|caja|pq|pqt|pk|pack|bl|bls|bolsa|tira|fardo)$/i;
-  // Lee una línea de factura: CANT · UNID · P.UNITARIO · (DESCTO % / DESCTO $) · VALOR.
-  // El costo real es VALOR ÷ CANT (ya trae el descuento). Las líneas "BONIF." son regalos (ej. 3 DP a $1).
-  function parseLine(raw){
-    const line=String(raw||'').replace(/[|_]/g,' ').replace(/\s+/g,' ').trim();
-    if(line.length<5)return null;
+  const esNumTok=t=>/^\$?[\d.,]+[a-z|)]?$/i.test(t)&&(t.match(/\d/g)||[]).length>=1&&!/^\d+[a-z]$/i.test(t)||/^\$?[\d.,]+$/.test(t);
+  // Separa la línea en descripción y números.
+  function tokenizar(raw){
+    const line=String(raw||'').replace(/[|_\[\]{}]/g,' ').replace(/\s+/g,' ').trim();
     const n=nrm(line);
-    const bonus=/\bbonif/.test(n);
-    if(!bonus&&SKIP.test(n))return null;
-    const toks=line.split(' ');const nums=[];const words=[];let unit='';
+    const toks=line.split(' ').filter(Boolean);const nums=[];const words=[];let unit='';
     toks.forEach((t,i)=>{
-      const clean=t.replace(/^\$/,'');
-      const onlyDigits=/^\$?[\d.,]+$/.test(t);
-      if(onlyDigits&&/^\d{7,}$/.test(clean))return; // códigos largos
-      if(onlyDigits&&i===0&&toks[1]&&/[a-z]{2,}/i.test(toks[1]))return; // código al inicio de la línea
-      const v=onlyDigits?parseNum(t):null;
-      if(v!=null){nums.push({v,i});return}
+      if(esNumTok(t)){
+        const clean=t.replace(/[^\d]/g,'');
+        if(/^\d{6,}$/.test(t.replace(/^\$/,'')))return; // códigos de producto
+        if(i===0&&toks[1]&&/[a-z]{2,}/i.test(toks[1])&&/^\d+$/.test(t))return; // código al inicio
+        const v=parseNum(t);if(v!=null&&clean.length)nums.push(v);return;
+      }
       const u=t.replace(/[.:]/g,'');
       if(nums.length&&UNITS.test(u)){unit=u.toUpperCase();return}
       if(/[a-zñáéíóú]{2,}/i.test(t)||(/\d/.test(t)&&/[a-z]/i.test(t)))words.push(t);
     });
     const desc=words.join(' ').trim();
-    if(desc.replace(/[^a-zñ]/gi,'').length<3||nums.length<1)return null;
-    const pm=desc.match(/(\d+)\s*x\s*(\d+)\s*x\s*\d/i);const pack=pm?Number(pm[2]):null;
-    // Busca CANT × P.UNIT − DESCTO$ ≈ VALOR
-    let best=null;
-    for(let a=0;a<nums.length;a++)for(let b=a+1;b<nums.length;b++)for(let c=b+1;c<nums.length;c++){
-      const q=nums[a].v,pr=nums[b].v,t=nums[c].v;
-      if(!(Number.isInteger(q)&&q>0&&q<=5000&&pr>=1&&t>0))continue;
-      const tol=Math.max(3,t*0.01);
-      const take=(d,score)=>{if(!best||score>best.score||(score===best.score&&c>best.c))best={q,pr,t,d,c,score}};
-      if(Math.abs(q*pr-t)<=tol)take(0,2);
-      else for(let e=b+1;e<nums.length;e++){if(e===c)continue;const d=nums[e].v;if(d>0&&Math.abs(q*pr-d-t)<=tol){take(d,1);break}}
-    }
-    if(best)return{line,desc,unit,pack,bonus,qty:best.q,list:Math.round(best.pr),disc:Math.round(best.d),value:Math.round(best.t),price:Math.round(best.t/best.q),sure:true};
-    if(bonus)return null;
-    // Sin VALOR que cuadre: precio lista a revisar
-    if(nums.length>=2&&Number.isInteger(nums[0].v)&&nums[0].v>0&&nums[0].v<=5000&&nums[1].v>=10)return{line,desc,unit,pack,bonus,qty:nums[0].v,list:Math.round(nums[1].v),disc:0,value:Math.round(nums[0].v*nums[1].v),price:Math.round(nums[1].v),sure:false};
-    const vals=nums.map(x=>x.v).filter(v=>v>=10);
-    if(!vals.length)return null;
-    const price=vals.length>=2?vals[vals.length-2]:vals[0];
-    return{line,desc,unit,pack,bonus,qty:null,list:Math.round(price),disc:0,value:null,price:Math.round(price),sure:false};
+    const letras=desc.replace(/[^a-zñ]/gi,'');
+    const pm=desc.match(/(\d+)\s*x\s*(\d+)\s*x\s*\d/i);
+    return{line,n,desc,nums,unit,pack:pm?Number(pm[2]):null,bonus:/\bbonif/.test(n),
+      esDesc:letras.length>=6&&desc.split(' ').some(w=>w.replace(/[^a-zñ]/gi,'').length>=4)&&!SKIP.test(nrm(desc))};
   }
-  function parseText(text){return String(text||'').split(/\r?\n/).map(parseLine).filter(Boolean)}
+  // Busca en los números: CANT × P.UNIT − DESCTO$ ≈ VALOR (si la cantidad no se leyó, se deduce).
+  function cuadrar(nums){
+    let best=null;const N=nums.length;
+    const take=c=>{if(!best||c.score>best.score||(c.score===best.score&&c.c>best.c))best=c};
+    for(let b=0;b<N;b++)for(let c=b+1;c<N;c++){
+      const pr=nums[b],t=nums[c];if(!(pr>=1&&t>0))continue;const tol=Math.max(3,t*0.01);
+      for(let a=0;a<b;a++){const q=nums[a];if(!(Number.isInteger(q)&&q>0&&q<=5000))continue;
+        if(Math.abs(q*pr-t)<=tol)take({q,pr,t,d:0,c,score:3});
+        else for(let e=b+1;e<N;e++){if(e===c)continue;const d=nums[e];if(d>0&&Math.abs(q*pr-d-t)<=tol){take({q,pr,t,d,c,score:2});break}}}
+      // Cantidad no leída: se deduce
+      if(pr>=50){const q0=t/pr;if(q0>=2&&Math.abs(q0-Math.round(q0))<0.01)take({q:Math.round(q0),pr,t,d:0,c,score:1});
+        for(let e=b+1;e<N;e++){if(e===c)continue;const d=nums[e];if(!(d>0&&d<t*3))continue;const q1=(t+d)/pr;if(q1>=1&&q1<=5000&&Math.abs(q1-Math.round(q1))<0.01){take({q:Math.round(q1),pr,t,d,c,score:1});break}}}
+    }
+    return best;
+  }
+  function armar(dl,m){
+    if(m)return{line:dl.line,desc:dl.desc,unit:dl.unit||m.unit||'',pack:dl.pack,bonus:dl.bonus,qty:m.q,list:Math.round(m.pr),disc:Math.round(m.d),value:Math.round(m.t),price:Math.round(m.t/m.q),sure:true};
+    const ns=dl.nums.filter(v=>v>=1);
+    const qi=ns.findIndex(v=>Number.isInteger(v)&&v>0&&v<=500),q=qi>=0?ns[qi]:null,pr=ns.slice(qi+1).find(v=>v>=50)||ns.find(v=>v>=50)||0;
+    return{line:dl.line,desc:dl.desc,unit:dl.unit,pack:dl.pack,bonus:dl.bonus,qty:q,list:pr,disc:0,value:q&&pr?q*pr:null,price:pr,sure:false};
+  }
+  // Lee solo la tabla de productos (entre el encabezado CÓDIGO/DESCRIPCIÓN y "SON:"/"Monto Neto").
+  function parseText(text){
+    const lines=String(text||'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+    let ini=lines.findIndex(l=>/(descrip|p\.?\s*unitario|precio\s*unit|\bcant\b)/.test(nrm(l)));
+    let fin=lines.findIndex((l,i)=>i>ini&&/(\bson\s*:|\bson\b.*\bpesos\b|monto\s*neto|monto\s*total|descto\.?\s*global|sub\s*total|\btotal\b)/.test(nrm(l)));
+    const netoLine=lines.find(l=>/monto\s*neto/.test(nrm(l)));
+    let neto=null;if(netoLine){const m=nrm(netoLine).split(/monto\s*neto/)[1].match(/\d[\d.,\s]*\d/);if(m){const v=Number(m[0].replace(/,\d{1,2}$/,'').replace(/[^\d]/g,''));if(v>=100)neto=v}}
+    if(fin<0)fin=lines.length;
+    const zona=lines.slice(ini>=0?ini+1:0,fin).map(tokenizar);
+    // Una fila de producto siempre trae cantidad y precios: se descartan títulos, dirección, RUT, etc.
+    const descs=zona.filter(z=>z.esDesc&&(z.bonus||z.nums.length>=2));
+    if(!descs.length)return{items:[],neto};
+    // a) cada descripción con los números de su misma línea
+    const mismos=descs.map(d=>cuadrar(d.nums));
+    const okMismos=mismos.filter(Boolean).length;
+    // b) por orden: la factura a veces imprime los números medio renglón corrido
+    const filasNum=zona.map(z=>({z,m:cuadrar(z.nums)})).filter(x=>x.m);
+    let items;
+    if(filasNum.length===descs.length&&filasNum.length>okMismos)items=descs.map((d,i)=>armar(d,{...filasNum[i].m,unit:filasNum[i].z.unit}));
+    else items=descs.map((d,i)=>armar(d,mismos[i]));
+    return{items,neto};
+  }
+  function parseLine(raw){const z=tokenizar(raw);return z.esDesc?armar(z,cuadrar(z.nums)):null}
 
   // ---------- Parecido de nombres ----------
   const STOP=new Set(['de','la','el','los','las','con','sin','y','en','x','un','una','por','und','un.','unid','unidad','unidades','caja','cj','display','dp','pack','paq','bolsa','c/u']);
@@ -154,7 +179,15 @@
     const cv=document.createElement('canvas');cv.width=Math.round(W*k);cv.height=Math.round(H*k);
     const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(bmp,0,0,cv.width,cv.height);
     const img=cx.getImageData(0,0,cv.width,cv.height),d=img.data;
-    for(let i=0;i<d.length;i+=4){let g=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];g=Math.max(0,Math.min(255,(g-128)*1.5+140));d[i]=d[i+1]=d[i+2]=g}
+    // Blanco y negro con umbral local (aguanta sombras y papel arrugado)
+    const w=cv.width,h=cv.height,gray=new Uint8Array(w*h);
+    for(let i=0,j=0;j<gray.length;i+=4,j++)gray[j]=(0.299*d[i]+0.587*d[i+1]+0.114*d[i+2])|0;
+    const W1=w+1,ii=new Float64Array(W1*(h+1));
+    for(let y=0;y<h;y++){let row=0;for(let x=0;x<w;x++){row+=gray[y*w+x];ii[(y+1)*W1+x+1]=ii[y*W1+x+1]+row}}
+    const r=Math.round(25*w/2400)||12,C=20;
+    for(let y=0;y<h;y++){const y0=Math.max(0,y-r),y1=Math.min(h,y+r+1);for(let x=0;x<w;x++){const x0=Math.max(0,x-r),x1=Math.min(w,x+r+1);
+      const sum=ii[y1*W1+x1]-ii[y0*W1+x1]-ii[y1*W1+x0]+ii[y0*W1+x0],mean=sum/((y1-y0)*(x1-x0));
+      const v=gray[y*w+x]>mean-C?255:0,k=(y*w+x)*4;d[k]=d[k+1]=d[k+2]=v}}
     cx.putImageData(img,0,0);
     return cv;
   }
@@ -207,7 +240,7 @@
       try{await S.worker.terminate()}catch(_){}S.worker=null;
       if(S.cancelado)return;
       const ps=catalogo();
-      S.items=parseText(r.data.text).map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});
+      const leido=parseText(r.data.text);S.neto=leido.neto;S.items=leido.items.map(it=>{if(it.bonus)return{...it,id:null,porCaja:null};const m=emparejar(it,ps);return{...it,id:m.id,score:m.score,learned:!!m.learned,porCaja:null}});
       S.texto=r.data.text;
       pintarResultados();
     }catch(err){
@@ -231,10 +264,10 @@
     }else calc='<div class="fp-calc">'+linea+'</div>';
     const cand=candidatos(it.desc,ps);
     const opts='<option value="">— Elegir producto —</option>'+(p&&!cand.some(c=>String(c.p.id)===String(p.id))?'<option value="'+escH(p.id)+'" selected>'+escH(p.name)+'</option>':'')+cand.map(c=>'<option value="'+escH(c.p.id)+'"'+(p&&String(c.p.id)===String(p.id)?' selected':'')+'>'+escH(c.p.name)+'</option>').join('')+'<option value="__buscar">🔎 Buscar otro…</option><option value="__omitir">No es un producto (ocultar)</option>';
-    return '<article class="fp-row fp-'+st.k+'"><div class="fp-desc">🧾 '+escH(it.desc)+(it.qty?' <small>· '+it.qty+' '+escH(u)+'</small>':'')+(it.sure?'':' <small class="fp-dudoso">· precio a revisar</small>')+'</div>'+
-      '<div class="fp-match"><select class="fp-prod" data-i="'+i+'">'+opts+'</select><label class="fp-price">Valor real c/'+escH(u)+'<input type="number" inputmode="numeric" min="0" step="1" class="fp-pin" data-i="'+i+'" value="'+escH(it.price)+'"></label></div>'+
+    return '<article class="fp-row fp-'+st.k+'"><div class="fp-desc">🧾 '+escH(it.desc)+(it.qty?' <small>· '+it.qty+' '+escH(u)+'</small>':'')+(it.sure?'':' <small class="fp-dudoso">· no pude leer bien los números: corrige el valor real (VALOR ÷ CANT)</small>')+'</div>'+
+      '<div class="fp-match"><select class="fp-prod" data-i="'+i+'">'+opts+'</select><label class="fp-price">'+(it.sure?'Valor real c/':'Precio c/')+escH(u)+'<input type="number" inputmode="numeric" min="0" step="1" class="fp-pin" data-i="'+i+'" value="'+escH(it.price)+'"></label></div>'+
       calc+'<div class="fp-st">'+escH(st.txt)+'</div>'+btn+
-      (it._grupo?'':'<button type="button" class="ghost fp-addbon" data-i="'+i+'">🎁 Falta bonificación de este producto</button>')+'</article>';
+      '<div class="fp-rowbtns">'+(it._grupo?'':'<button type="button" class="ghost fp-addbon" data-i="'+i+'">🎁 Falta bonificación</button>')+'<button type="button" class="ghost fp-del" data-i="'+i+'">🗑️ Quitar línea</button></div></article>';
   }
 
   function grupoHtml(g){
@@ -249,6 +282,13 @@
       (manual.length?'<button type="button" class="ghost fp-delbon" data-k="'+escH(g.key)+'">Quitar bonificación agregada a mano</button>':'')+'</div>';
   }
 
+  function cuadreHtml(){
+    const suma=S.items.filter(x=>!x.omitir&&!x.manual).reduce((a,x)=>a+(valorDe(x)||0),0);
+    if(!S.neto)return '<div class="fp-check fp-check-warn">Suma de las líneas: <b>'+pesos(suma)+'</b>. No pude leer el Monto Neto para comprobar; compáralo con la factura.</div>';
+    const ok=Math.abs(suma-S.neto)<=Math.max(5,S.neto*0.002);
+    return ok?'<div class="fp-check fp-check-ok">✅ La suma de las líneas ('+pesos(suma)+') cuadra con el Monto Neto de la factura.</div>':
+      '<div class="fp-check fp-check-warn">⚠️ La suma de las líneas da <b>'+pesos(suma)+'</b> y el Monto Neto de la factura es <b>'+pesos(S.neto)+'</b>. Corrige las líneas marcadas en naranja con el VALOR ÷ CANT de la factura.</div>';
+  }
   function pintarResultados(){
     if(!S.modal)return;
     calcularGrupos();
@@ -260,7 +300,7 @@
     vis.forEach(x=>{const r=rank(x);if(r===0)cambios++;else if(r===1)sin++;else iguales++});
     b.innerHTML=(vis.length?'<div class="fp-sum"><span class="fp-s-cambio">'+cambios+' con cambio</span><span class="fp-s-igual">'+iguales+' iguales</span><span class="fp-s-sin">'+sin+' sin asociar</span>'+(S.grupos.length?'<span class="fp-s-bon">🎁 '+S.grupos.length+' bonificación'+(S.grupos.length>1?'es':'')+'</span>':'')+'</div>'+
       '<label class="fp-modo">Precios de la factura:<select class="fp-sel-modo"><option value="neto">Netos (sin IVA)</option><option value="iva">Con IVA incluido</option></select></label>'+
-      S.grupos.map(grupoHtml).join('')+
+      cuadreHtml()+S.grupos.map(grupoHtml).join('')+
       '<p class="fp-note">El costo real sale del <b>VALOR</b> de cada línea (ya trae el descuento). Las bonificaciones se reparten entre todos los sabores de esa familia. Revisa que cada línea esté asociada al producto correcto; la app recuerda tus asociaciones.</p>'+
       vis.map(x=>filaHtml(x.it,x.i,ps)).join(''):'<div class="fp-warn">No encontré líneas de productos con precio en la foto. Prueba con una foto más cerca, derecha y con buena luz.</div>')+
       '<button type="button" class="secondary wide fp-otra">📷 Leer otra foto</button>'+
@@ -274,6 +314,7 @@
     b.querySelectorAll('.fp-pin').forEach(inp=>inp.onchange=()=>{const v=Math.round(Number(inp.value));const it=S.items[inp.dataset.i];if(v>0){it.price=v;it.value=it.qty?v*it.qty:null;it.disc=0;it.sure=true;pintarResultados()}});
     b.querySelectorAll('.fp-caja').forEach(c=>c.onchange=()=>{S.items[c.dataset.i].porCaja=c.checked;pintarResultados()});
     b.querySelectorAll('.fp-edit').forEach(btn=>btn.onclick=()=>irAEditar(S.items[btn.dataset.i]));
+    b.querySelectorAll('.fp-del').forEach(btn=>btn.onclick=()=>{S.items[btn.dataset.i].omitir=true;pintarResultados()});
     b.querySelectorAll('.fp-gon').forEach(c=>c.onchange=()=>{S.off[c.dataset.k]=!c.checked;pintarResultados()});
     b.querySelectorAll('.fp-delbon').forEach(btn=>btn.onclick=()=>{S.items=S.items.filter(x=>!(x.manual&&(x.key===btn.dataset.k)));pintarResultados()});
     b.querySelectorAll('.fp-addbon').forEach(btn=>btn.onclick=()=>{const it=S.items[btn.dataset.i];const key=claveDe(it.desc);
@@ -320,5 +361,5 @@
     ref.parentNode.insertBefore(b,ref);
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(ponerBoton,0));else setTimeout(ponerBoton,0);
-  window.FacturaPrecios={abrir,_test:{parseNum,parseLine,parseText,sim,costoNuevo,estado,S,calcularGrupos}};
+  window.FacturaPrecios={abrir,_test:{parseNum,parseLine,parseText,sim,costoNuevo,estado,S,calcularGrupos,prepararImagen}};
 })();
