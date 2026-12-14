@@ -26,10 +26,30 @@
     flot.classList.toggle('visible',ver);
   }
 
+  // Botonera arriba (igual que en Caja) para saltar a cada sección de Productos
+  const SECCIONES=[
+    {id:'buscar',label:'🔎 Buscar',find:v=>document.getElementById('productSearch')?.closest('label')},
+    {id:'compra',label:'🛒 Pedido compra',find:v=>v.querySelector('.buy-panel')},
+    {id:'pedidos',label:'🚚 Por recibir',find:v=>v.querySelector('.po-panel')},
+    {id:'lista',label:'📦 Inventario',find:v=>document.getElementById('inventoryTotals')?.innerHTML.trim()?document.getElementById('inventoryTotals'):document.getElementById('inventoryList')},
+    {id:'nuevo',label:'➕ Producto',find:v=>document.getElementById('productEditor')},
+    {id:'categorias',label:'🏷️ Categorías',find:v=>v.querySelector('.category-launcher')}
+  ];
+  function ir(el){if(!el)return;el.style.scrollMarginTop=(document.querySelector('.revision-banner')?.offsetHeight||0)+10+'px';el.scrollIntoView({behavior:'smooth',block:'start'})}
+  function botonera(){
+    const v=vista();if(!v)return;
+    let nav=v.querySelector('.productos-nav');
+    if(!nav){nav=document.createElement('div');nav.className='caja-nav productos-nav';const banner=v.querySelector('.page-banner');if(banner)banner.after(nav);else v.prepend(nav)}
+    const disp=SECCIONES.filter(x=>x.find(v));
+    const firma=disp.map(x=>x.id).join(',');if(nav.dataset.firma===firma)return;nav.dataset.firma=firma;
+    nav.innerHTML='';
+    disp.forEach(x=>{const b=document.createElement('button');b.type='button';b.textContent=x.label;b.onclick=()=>ir(x.find(v));nav.appendChild(b)});
+  }
+
   function iniciar(){
-    poner();flotante();
+    botonera();poner();flotante();
     const v=vista();
-    if(v&&'MutationObserver' in window){let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(poner,60)}).observe(v,{childList:true,subtree:true})}
+    if(v&&'MutationObserver' in window){let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(()=>{botonera();poner()},60)}).observe(v,{childList:true,subtree:true})}
     window.addEventListener('scroll',flotante,{passive:true});
     document.addEventListener('click',()=>setTimeout(flotante,50),true);
   }
