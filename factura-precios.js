@@ -197,6 +197,7 @@
 
   function cerrarTodo(){
     S.cancelado=true;
+    try{S.abort&&S.abort.abort('cancelado')}catch(_){}
     try{S.worker&&S.worker.terminate()}catch(_){}
     S.worker=null;
     if(S.modal){S.modal.remove();S.modal=null}
@@ -217,7 +218,8 @@
   // ---------- Gemini (lectura con inteligencia artificial de Google) ----------
   // La clave se guarda SOLO en este teléfono (no empieza con "zipper", así que no va a la nube ni a los respaldos).
   const GEM_KEY='claveGeminiLocal',LECTOR_KEY='lectorFacturaLocal';
-  const GEM_MODELS=['gemini-3.8-flash','gemini-3.5-flash-lite','gemini-flash-latest'];
+  // Primero el modelo rápido (razonamiento mínimo); si falla o tarda, el siguiente.
+  const GEM_MODELS=[{m:'gemini-3.5-flash-lite',think:'minimal',seg:45},{m:'gemini-3.8-flash',think:'low',seg:60},{m:'gemini-flash-latest',think:null,seg:60}];
   const leerLS=k=>{try{return localStorage.getItem(k)||''}catch(_){return ''}};
   const ponerLS=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(_){}};
   const GEM_PROMPT='Eres un lector de facturas chilenas de proveedores. Extrae SOLO las líneas de productos de la tabla de detalle. '+
@@ -236,13 +238,21 @@
   async function leerConGemini(file,set){
     const key=leerLS(GEM_KEY);if(!key)throw new Error('Falta la clave de Gemini');
     set('Preparando la foto…',0.1);const b64=await fotoJpeg(file);
-    const body=JSON.stringify({contents:[{parts:[{text:GEM_PROMPT},{inlineData:{mimeType:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',responseSchema:GEM_SCHEMA,temperature:0}});
+    const cuerpo=think=>JSON.stringify({contents:[{parts:[{text:GEM_PROMPT},{inlineData:{mimeType:'image/jpeg',data:b64}}]}],generationConfig:{responseMimeType:'application/json',responseSchema:GEM_SCHEMA,temperature:0,...(think?{thinkingConfig:{thinkingLevel:think}}:{})}});
     let ultimo='';
-    for(const m of GEM_MODELS){
+    for(let n=0;n<GEM_MODELS.length;n++){
+      const {m,think,seg}=GEM_MODELS[n];
       if(S.cancelado)return null;
-      set('Gemini está leyendo la factura…',0.35);
-      let r;try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body})}catch(e){throw new Error('Sin conexión a internet')}
-      if(r.ok){const j=await r.json();const txt=(j.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('');set('Ordenando las líneas…',0.95);return{json:JSON.parse(txt),texto:txt,modelo:m}}
+      const ctrl=new AbortController();S.abort=ctrl;
+      const t0=Date.now(),tick=setInterval(()=>{const s=Math.round((Date.now()-t0)/1000);set('Gemini está leyendo la factura… '+s+' s'+(n?' (segundo intento)':''),Math.min(0.9,0.2+s/seg*0.7))},1000);
+      const corte=setTimeout(()=>ctrl.abort('tiempo'),seg*1000);
+      let r;
+      try{r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+m+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:cuerpo(think),signal:ctrl.signal})}
+      catch(e){clearInterval(tick);clearTimeout(corte);if(S.cancelado)return null;
+        if(ctrl.signal.aborted){ultimo='Gemini tardó demasiado en responder';continue}
+        throw new Error('Sin conexión a internet o Google no respondió')}
+      clearInterval(tick);clearTimeout(corte);
+      if(r.ok){let j,txt='';try{j=await r.json();txt=(j.candidates?.[0]?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join('');set('Ordenando las líneas…',0.95);return{json:JSON.parse(txt),texto:txt,modelo:m}}catch(e){ultimo='Gemini respondió algo que no se pudo leer';continue}}
       let msg='';try{msg=(await r.json()).error?.message||''}catch(_){}
       if(r.status===400&&/api key|API_KEY/i.test(msg))throw new Error('La clave de Gemini no es válida. Revísala en ⚙️ Clave de Gemini');
       if(r.status===403)throw new Error('La clave de Gemini no tiene permiso. Crea una nueva en Google AI Studio');
