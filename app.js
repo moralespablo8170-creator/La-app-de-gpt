@@ -657,23 +657,25 @@ function getCashExpenses(){return readArray('zipperGastosCaja')}
 //  negocio = gasto del negocio (bencina, contador, IVA, impuestos…): resta de la ganancia.
 //  compra  = compra de mercadería: es inversión, NO resta de la ganancia (el costo se cuenta al vender).
 //  retiro  = retiro / sueldo del dueño: no es gasto del negocio; se muestra aparte.
-// paidFrom: 'caja' (sale del efectivo de la caja) o 'bolsillo' (pagado con plata propia o del banco).
+// paidFrom: 'caja' (sale del efectivo de la caja), 'transferencia' (sale del banco: se descuenta de las transferencias)
+// o 'bolsillo' (plata propia: no toca la caja ni el banco del negocio).
 const EXPENSE_KINDS={gasto:'🍔 Gasto del día',negocio:'🧾 Gasto del negocio',compra:'📦 Compra de mercadería',retiro:'👤 Retiro / mi sueldo'};
 function expenseKind(x){return EXPENSE_KINDS[x?.kind]?x.kind:'gasto'}
-function expenseFromCash(x){return x?.paidFrom!=='bolsillo'}
+function expenseFromCash(x){return x?.paidFrom!=='bolsillo'&&x?.paidFrom!=='transferencia'}
+function expenseByTransfer(x){return x?.paidFrom==='transferencia'}
+const PAID_FROM_LABEL={caja:'💵 efectivo de la caja',transferencia:'🏦 transferencia',bolsillo:'👛 tu bolsillo'};
 function expenseReducesProfit(x){const k=expenseKind(x);return k==='gasto'||k==='negocio'}
 function updateCashExpenseHelp(){
  const k=$('cashExpenseKind')?.value||'gasto',help=$('cashExpenseKindHelp'),reason=$('cashExpenseReason'),from=$('cashExpensePaidFrom');
  const texts={gasto:'Resta de la ganancia y, si sale de la caja, del efectivo.',negocio:'Bencina, contador, IVA, impuestos, patente… Resta de la ganancia para ver tu ganancia real.',compra:'Mercadería que compras con plata de la venta. NO resta de la ganancia: solo baja el efectivo en mano.',retiro:'Plata que sacas para ti. No es gasto del negocio: se muestra aparte de la ganancia.'};
  const holders={gasto:'Comida, bebida, emergencia…',negocio:'Bencina, contador, IVA, impuestos…',compra:'Proveedor o productos comprados',retiro:'Mi sueldo, retiro personal…'};
  if(help)help.textContent=texts[k]||'';if(reason)reason.placeholder=holders[k]||'';
- if(from&&k==='compra')from.value='caja';
 }
 function addCashExpense(){
  const input=$('cashExpenseAmount'),reason=$('cashExpenseReason'),dateInput=$('cashExpenseDate');
  const amount=Number(input?.value),description=String(reason?.value||'').trim();
  const kind=EXPENSE_KINDS[$('cashExpenseKind')?.value]?$('cashExpenseKind').value:'gasto';
- const paidFrom=$('cashExpensePaidFrom')?.value==='bolsillo'?'bolsillo':'caja';
+ const pf=$('cashExpensePaidFrom')?.value,paidFrom=pf==='bolsillo'||pf==='transferencia'?pf:'caja';
  const date=/^\d{4}-\d{2}-\d{2}$/.test(dateInput?.value||'')?dateInput.value:localDate();
  if(!Number.isSafeInteger(amount)||amount<=0){alert('Ingresa un monto válido en pesos.');return}
  if(!description){alert('Indica el motivo.');return}
@@ -681,6 +683,13 @@ function addCashExpense(){
  const rows=getCashExpenses();rows.push({id:uid(),date,amount,reason:description,kind,paidFrom});
  if(writeArray('zipperGastosCaja',rows)){input.value='';reason.value='';if(dateInput)dateInput.value=localDate();renderCash()}
 }
+// Corregir con qué se pagó un gasto ya ingresado (efectivo, transferencia o bolsillo).
+function changeExpensePaidFrom(id,value){
+ const v=['caja','transferencia','bolsillo'].includes(value)?value:'caja',rows=getCashExpenses(),x=rows.find(r=>String(r.id)===String(id));if(!x)return;
+ if(!confirm('¿Cambiar "'+(x.reason||'Gasto')+'" ('+money(x.amount)+') a pagado con '+PAID_FROM_LABEL[v]+'?')){renderCash();return}
+ x.paidFrom=v;if(writeArray('zipperGastosCaja',rows))renderCash();
+}
+document.addEventListener('change',e=>{const sel=e.target.closest?.('.expense-paid-from');if(sel)changeExpensePaidFrom(sel.dataset.id,sel.value)});
 function deleteCashExpense(id){
  if(!confirm('¿Estás seguro que deseas borrar este movimiento?'))return;
  const rows=getCashExpenses();if(writeArray('zipperGastosCaja',rows.filter(x=>String(x.id)!==String(id))))renderCash();
@@ -706,7 +715,7 @@ function renderCash(){
  const expenses=getCashExpenses().filter(x=>inRange(String(x.date||'').slice(0,10)));
  const sumBy=f=>expenses.filter(f).reduce((a,x)=>a+Number(x.amount||0),0);
  const dayExpenses=sumBy(x=>expenseKind(x)==='gasto'),businessExpenses=sumBy(x=>expenseKind(x)==='negocio'),purchases=sumBy(x=>expenseKind(x)==='compra'),withdrawals=sumBy(x=>expenseKind(x)==='retiro');
- const expensesTotal=dayExpenses+businessExpenses,cashOut=sumBy(expenseFromCash),purchasesFromCash=sumBy(x=>expenseKind(x)==='compra'&&expenseFromCash(x));
+ const expensesTotal=dayExpenses+businessExpenses,cashOut=sumBy(expenseFromCash),transferOut=sumBy(expenseByTransfer),purchasesFromCash=sumBy(x=>expenseKind(x)==='compra'&&expenseFromCash(x));
  const realProfit=profit-expensesTotal;
  const cashAbonos=payments.filter(p=>p.paymentMethod==='cash').reduce((a,p)=>a+Number(p.amount||0),0),transferAbonos=payments.filter(p=>p.paymentMethod==='transfer').reduce((a,p)=>a+Number(p.amount||0),0);
  $('cashSales').textContent=money(sales);$('cashCost').textContent=money(cost);$('cashExpensesTop').textContent=money(expensesTotal);$('cashProfit').textContent=money(realProfit);if($('cashProfitBreakdown'))$('cashProfitBreakdown').textContent='Ganancia antes de gastos '+money(profit)+' − gastos '+money(expensesTotal)+' = '+money(realProfit);
@@ -729,6 +738,7 @@ function renderCash(){
   '<div><span>Ventas pagadas en efectivo</span><strong>'+money(cashSales)+'</strong><small>Dinero de ventas de esta fecha</small></div>'+
   '<div><span>Abonos recibidos en efectivo</span><strong>+ '+money(cashAbonos)+'</strong><small>Pagos parciales y cobros de deudas</small></div>'+
   '<div><span>Total transferido al banco</span><strong>'+money(transferReceived)+'</strong><small>Ventas '+money(transferSales)+' + abonos '+money(transferAbonos)+'; no es efectivo en mano</small></div>'+
+  (transferOut?'<div><span>Pagos hechos por transferencia</span><strong>− '+money(transferOut)+'</strong><small>Gastos y compras pagados desde el banco (no tocan el efectivo)</small></div><div><span>Saldo de transferencias</span><strong>'+money(transferReceived-transferOut)+'</strong><small>Transferido al banco menos lo pagado por transferencia</small></div>':'')+
   '<div><span>Ventas a crédito del período</span><strong>'+money(creditSales)+'</strong><small>Importe original vendido como pendiente o con abono parcial; los abonos se muestran aparte</small></div>'+
   '<div><span>Total recibido (todos los medios)</span><strong>'+money(cashReceived+transferReceived)+'</strong><small>Efectivo + transferencias, incluidos abonos. No confundir con efectivo físico.</small></div>'+
   '<div style="grid-column:1/-1"><small><strong>Cómo cuadrar:</strong> efectivo de ventas '+money(cashSales)+' + abonos en efectivo '+money(cashAbonos)+' − salidas de la caja '+money(cashOut)+' = <strong>'+money(cashReceived-cashOut)+'</strong>. Caja inicial $0. Registra todas las salidas de efectivo.</small></div>';
@@ -739,7 +749,7 @@ function renderCash(){
  if($('cashExpenseTotal'))$('cashExpenseTotal').textContent=money(expensesTotal);
  if($('cashPurchaseTotal'))$('cashPurchaseTotal').textContent=money(purchases);
  if($('cashWithdrawTotal'))$('cashWithdrawTotal').textContent=money(withdrawals);
- if($('cashExpenseList'))$('cashExpenseList').innerHTML=expenses.length?expenses.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(x=>'<article class="history-row"><div><strong>'+esc(x.reason||'Gasto')+'</strong><span>'+esc(EXPENSE_KINDS[expenseKind(x)])+' · '+(expenseFromCash(x)?'de la caja':'de tu bolsillo o banco')+' · '+esc(x.date||'')+'</span></div><div class="actions-small"><strong>− '+money(x.amount)+'</strong><button class="secondary delete-cash-expense" data-id="'+esc(x.id)+'" type="button" style="background:#b91c1c;color:white;min-height:42px">Borrar</button></div></article>').join(''):'<p class="muted">No hay salidas registradas en este período.</p>';
+ if($('cashExpenseList'))$('cashExpenseList').innerHTML=expenses.length?expenses.slice().sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))).map(x=>'<article class="history-row"><div><strong>'+esc(x.reason||'Gasto')+'</strong><span>'+esc(EXPENSE_KINDS[expenseKind(x)])+' · '+'pagado con '+(PAID_FROM_LABEL[x.paidFrom]||PAID_FROM_LABEL.caja)+' · '+esc(x.date||'')+'</span></div><div class="actions-small"><strong>− '+money(x.amount)+'</strong><select class="expense-paid-from" data-id="'+esc(x.id)+'" aria-label="Medio de pago" style="min-height:42px">'+Object.entries({caja:'💵 Efectivo',transferencia:'🏦 Transferencia',bolsillo:'👛 Bolsillo'}).map(([v,l])=>'<option value="'+v+'"'+((x.paidFrom||'caja')===v?' selected':'')+'>'+l+'</option>').join('')+'</select><button class="secondary delete-cash-expense" data-id="'+esc(x.id)+'" type="button" style="background:#b91c1c;color:white;min-height:42px">Borrar</button></div></article>').join(''):'<p class="muted">No hay salidas registradas en este período.</p>';
  document.querySelectorAll('.delete-cash-expense').forEach(b=>b.onclick=()=>deleteCashExpense(b.dataset.id));
  const debts=debtClients();
  if($('cashPendingList'))$('cashPendingList').innerHTML=debts.length?debts.map(x=>'<article class="history-row"><div><strong>'+esc(x.name)+'</strong><span>'+(x.debt>0?'Saldo pendiente actual':'Cuenta pagada · saldo $0')+'</span></div><div class="actions-small"><strong>'+money(x.debt)+'</strong>'+(x.debt>0?'<button class="primary debt-payment" data-id="'+esc(x.id)+'" type="button">Agregar abono</button>':'')+'<button class="secondary debt-payment-history" data-id="'+esc(x.id)+'" type="button">Historial</button></div></article>').join(''):'<p class="muted">No hay cuentas con ventas pendientes registradas.</p>';
