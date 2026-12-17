@@ -213,7 +213,7 @@ $('who').value=store.get('zipperCatalogoNombre')||'';$('tel').value=store.get('z
 $('clear').onclick=()=>{if(confirm('¿Vaciar todo el pedido?')){cart={};save();render();$('sheet').classList.remove('show')}};
 // El pedido se envía por WhatsApp y además queda guardado para cargarlo en la app el día de la entrega.
 function orderCode(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<4;i++)c+=a[Math.floor(Math.random()*a.length)];return c}
-function saveOrder(order){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),2500);
+function saveOrder(order){const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),20000);
   return fetch(ORDERS_URL,{method:'POST',keepalive:true,signal:ctl.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({fields:{data:{stringValue:JSON.stringify(order)},createdAt:{stringValue:order.createdAt},status:{stringValue:'nuevo'},seller:{stringValue:SELLER_UID}}})}).catch(()=>null).finally(()=>clearTimeout(t))}
 $('send').onclick=async()=>{const l=lineList();if(!l.length)return;const who=$('who').value.trim(),tel=$('tel').value.trim();
 // El nombre y el teléfono son obligatorios: sin ellos no se sabe de quién es el pedido.
@@ -238,9 +238,9 @@ $('send').onclick=async()=>{const l=lineList();if(!l.length)return;const who=$('
   let device=store.get('zipperCatalogoEquipo');if(!device){device=Math.random().toString(36).slice(2,12);store.set('zipperCatalogoEquipo',device)}
   const order={code,device,createdAt:new Date().toISOString(),who,tel,msg:m,total,sellerName:SELLER_NAME,sellerPhone:SELLER_WA,
     lines:l.map(x=>({key:baseOf(x.k),name:x.it.name,flavor:x.flavor||'',q:x.q,box:!!x.box,units:x.box?x.it.box.units:1,each:x.each,sub:x.sub,pid:(data.links||{})[baseOf(x.k)]||x.it.pid||''}))};
-  const b=$('send');b.disabled=true;b.textContent='Enviando…';
-  await saveOrder(order);
-  b.disabled=false;b.textContent='Enviar pedido por WhatsApp';
+  // El pedido se guarda en la app en segundo plano (keepalive: termina aunque se abra WhatsApp)
+  // y WhatsApp se abre AL TIRO, en el mismo toque, sin pantallas de espera.
+  saveOrder(order);
   // Apenas se envía, el carrito queda vacío y listo para un pedido nuevo (el nombre y el teléfono se mantienen).
   const waUrl='https://wa.me/'+data.whatsapp+'?text='+encodeURIComponent(txt.join('\n'));
   cart={};save();$('msg').value='';render();$('sheet').classList.remove('show');store.set('zipperCatalogoEnviado',code);
