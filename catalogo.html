@@ -210,6 +210,8 @@ $('open').onclick=()=>{paintSheet();$('sheet').classList.add('show')};
 $('close').onclick=()=>$('sheet').classList.remove('show');
 $('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))$('sheet').classList.remove('show')});
 $('who').value=store.get('zipperCatalogoNombre')||'';$('tel').value=store.get('zipperCatalogoTel')||'';
+// Nombre y teléfono se recuerdan en este teléfono apenas se escriben (no se vuelven a pedir en el próximo pedido).
+$('who').addEventListener('input',()=>store.set('zipperCatalogoNombre',$('who').value.trim()));$('tel').addEventListener('input',()=>store.set('zipperCatalogoTel',$('tel').value.trim()));
 $('clear').onclick=()=>{if(confirm('¿Vaciar todo el pedido?')){cart={};save();render();$('sheet').classList.remove('show')}};
 // El pedido se envía por WhatsApp y además queda guardado para cargarlo en la app el día de la entrega.
 function orderCode(){const a='ABCDEFGHJKMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<4;i++)c+=a[Math.floor(Math.random()*a.length)];return c}
