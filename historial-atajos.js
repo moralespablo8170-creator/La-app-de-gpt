@@ -9,6 +9,7 @@
     if(card.classList.contains('history-card'))return {ico:'🧾',txt:'Ventas'};
     const k=(card.querySelector('.kicker')?.textContent||'').trim().toUpperCase();
     let h=(card.querySelector('h2')?.textContent||'').replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu,'').trim();
+    if(card.id==='hcCard')return {ico:'👥',txt:'Por cliente'};
     if(/catálogo/i.test(h))return {ico:'📒',txt:'Catálogo'};
     if(k==='FIREBASE'||/nube/i.test(h))return {ico:'☁️',txt:'Firebase'};
     if(/respaldo/i.test(h))return {ico:'💾',txt:'Respaldo'};
