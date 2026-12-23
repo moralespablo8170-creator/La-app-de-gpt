@@ -43,7 +43,7 @@
   // Cliente sin teléfono válido: se pide el número, se puede guardar en la ficha y se envía directo.
   function askPhone(client,sale){
     document.getElementById('waAskPhone')?.remove();
-    const m=document.createElement('div');m.id='waAskPhone';m.className='po-modal';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
+    const m=document.createElement('div');m.id='waAskPhone';m.className='po-modal';m.style.zIndex='23000';/* encima de la ventana del ticket (21000); antes quedaba escondida detrás y solo se veía el teclado */m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
     m.innerHTML='<div class="po-card"><h3>📲 WhatsApp de '+esc(client?.name||sale.cliente||'cliente')+'</h3><p class="muted">Este cliente no tiene un celular válido guardado'+(client?.phone?' (tiene: '+esc(client.phone)+')':'')+'. Escríbelo para enviarle el ticket directo.</p><label>Celular<input id="waAskInput" type="tel" inputmode="numeric" maxlength="15" value="569 "></label><label class="check-row"><input id="waAskSave" type="checkbox" checked> Guardar este número en la ficha del cliente</label><p id="waAskError" class="po-info po-miss"></p><div class="po-receive-actions"><button id="waAskSend" class="wa-btn wide" type="button">📲 Enviar al número</button><button id="waAskPick" class="secondary wide" type="button">Elegir contacto en WhatsApp</button><button class="ghost wide" type="button" data-close>Cancelar</button></div></div>';
     document.body.appendChild(m);
     const input=m.querySelector('#waAskInput');setTimeout(()=>{input.focus();input.setSelectionRange(input.value.length,input.value.length)},50);
