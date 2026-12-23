@@ -8,6 +8,26 @@ let lastClientAlertId='',lastClientAlertAt=0;
 let currentPaymentHistoryClientId='',editingDebtPaymentId='';
 
 function readArray(k){try{const v=JSON.parse(localStorage.getItem(k)||'[]');return Array.isArray(v)?v:[]}catch(e){return[]}}
+// ===== Lectura rápida (solo lectura) =====
+// Con miles de ventas, leer y convertir todas las ventas para CADA cliente dejaba la app congelada varios
+// segundos (Inicio calcula la deuda de cada cliente). Ahora la lectura se reutiliza mientras no cambie
+// el dato guardado. Solo para cálculos que NO modifican las filas.
+const storeVersion={};
+(function(){
+ const bump=k=>{storeVersion[k]=(storeVersion[k]||0)+1};
+ const proto=Storage.prototype,nSet=proto.setItem,nRemove=proto.removeItem,nClear=proto.clear;
+ proto.setItem=function(k,v){if(this===window.localStorage)bump(String(k));return nSet.call(this,k,v)};
+ proto.removeItem=function(k){if(this===window.localStorage)bump(String(k));return nRemove.call(this,k)};
+ proto.clear=function(){if(this===window.localStorage)Object.keys(storeVersion).forEach(bump);return nClear.call(this)};
+ window.addEventListener('storage',e=>{if(e.key)bump(e.key);else Object.keys(storeVersion).forEach(bump)});
+})();
+const roCache={};
+function readArrayRO(k){const v=storeVersion[k]||0,c=roCache[k];if(c&&c.v===v)return c.rows;const rows=readArray(k);roCache[k]={v,rows};return rows}
+function salesRO(){return readArrayRO('zipperComprobantes')}
+function paymentsRO(){return readArrayRO('zipperPagos')}
+// Deuda de todos los clientes calculada de una sola pasada (se recalcula solo si cambian ventas o abonos).
+let debtMapCache=null;
+function debtMap(){const v=(storeVersion.zipperComprobantes||0)+'|'+(storeVersion.zipperPagos||0);if(debtMapCache&&debtMapCache.v===v)return debtMapCache.map;const credit=new Map(),paid=new Map();salesRO().forEach(s=>{if(s&&(paymentMethodOf(s)==='pending'||s.paymentStatus==='pending')){const k=String(s.clienteId);credit.set(k,(credit.get(k)||0)+saleTotal(s))}});paymentsRO().forEach(p=>{if(p){const k=String(p.clienteId);paid.set(k,(paid.get(k)||0)+Number(p.amount||0))}});const map=new Map();credit.forEach((c,k)=>map.set(k,Math.max(0,c-(paid.get(k)||0))));debtMapCache={v,map};return map}
 function writeArray(k,a){try{localStorage.setItem(k,JSON.stringify(a));return true}catch(e){alert('No se pudo guardar en este dispositivo.');return false}}
 function localDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function routeSession(){try{const x=JSON.parse(localStorage.getItem('zipperRutaSesion')||'null');return x&&x.date===localDate()&&x.week&&x.day?x:null}catch(e){return null}}
@@ -543,8 +563,8 @@ function isoWeekInfo(dateStr){const d=dateStr instanceof Date?new Date(dateStr):
 function cashFilteredSales(){const rf=$('statRouteFilter')?.value||'',df=$('statDayFilter')?.value||'';return ownSales().filter(s=>(!rf||saleRouteWeek(s)===rf)&&(!df||saleRouteDay(s)===df))}
 function statsPeriodRows(){return cashFilteredSales().filter(s=>periodMatch(saleDate(s),statPeriod))}
 function getPayments(){return readArray('zipperPagos')}
-function clientDebt(id){const credit=getSales().filter(s=>String(s.clienteId)===String(id)&&(paymentMethodOf(s)==='pending'||s.paymentStatus==='pending')).reduce((a,s)=>a+saleTotal(s),0);const paid=getPayments().filter(p=>String(p.clienteId)===String(id)).reduce((a,p)=>a+Number(p.amount||0),0);return Math.max(0,credit-paid)}
-function debtClients(){const ids=[...new Set(getSales().filter(s=>paymentMethodOf(s)==='pending'||s.paymentStatus==='pending').map(s=>String(s.clienteId)))];return ids.map(id=>{const c=clientById(id);return{id,name:c?.name||getSales().find(s=>String(s.clienteId)===id)?.cliente||'Cliente',debt:clientDebt(id)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt||a.name.localeCompare(b.name,'es'))}
+function clientDebt(id){return debtMap().get(String(id))||0}
+function debtClients(){const sales=salesRO(),cs=new Map(readArrayRO('zipperClientes').map(c=>[String(c?.id),c]));const ids=[...new Set(sales.filter(s=>paymentMethodOf(s)==='pending'||s.paymentStatus==='pending').map(s=>String(s.clienteId)))];return ids.map(id=>{const c=cs.get(id);return{id,name:c?.name||sales.find(s=>String(s.clienteId)===id)?.cliente||'Cliente',debt:clientDebt(id)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt||a.name.localeCompare(b.name,'es'))}
 let pendingDebtPayment=null;
 function addDebtPayment(clientId){
  const debt=clientDebt(clientId);if(debt<=0)return;
@@ -590,9 +610,9 @@ function closePaymentHistory(){
  $('paymentHistoryDialog')?.classList.add('hidden');
 }
 function currentDebtLedger(clientId){
- const events=[],creditSales=getSales().filter(s=>String(s.clienteId)===String(clientId)&&(paymentMethodOf(s)==='pending'||s.paymentStatus==='pending'));
+ const events=[],creditSales=salesRO().filter(s=>String(s.clienteId)===String(clientId)&&(paymentMethodOf(s)==='pending'||s.paymentStatus==='pending'));
  creditSales.forEach((sale,index)=>events.push({kind:'sale',date:saleDate(sale),amount:saleTotal(sale),saleId:String(sale.id),order:index}));
- getPayments().filter(p=>String(p.clienteId)===String(clientId)).forEach((payment,index)=>events.push({kind:'payment',date:String(payment.date||''),amount:Number(payment.amount||0),paymentId:String(payment.id),paymentMethod:payment.paymentMethod,order:creditSales.length+index}));
+ paymentsRO().filter(p=>String(p.clienteId)===String(clientId)).forEach((payment,index)=>events.push({kind:'payment',date:String(payment.date||''),amount:Number(payment.amount||0),paymentId:String(payment.id),paymentMethod:payment.paymentMethod,order:creditSales.length+index}));
  events.sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||(a.kind===b.kind?a.order-b.order:(a.kind==='sale'?-1:1)));
  let balance=0,openEvents=[];
  for(const event of events){

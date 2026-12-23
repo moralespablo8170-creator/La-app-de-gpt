@@ -8,7 +8,7 @@ import {
 } from 'firebase/auth';
 import {
   getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, getDoc, collection, getDocs, onSnapshot, writeBatch, setDoc, deleteDoc, updateDoc, runTransaction, query, where
+  doc, getDoc, collection, getDocs, onSnapshot, writeBatch, setDoc, deleteDoc, updateDoc, runTransaction, query, where, deleteField
 } from 'firebase/firestore';
 
 const firebaseApp = initializeApp(firebaseConfig);
@@ -61,7 +61,7 @@ function saveOutbox(outbox) {
   // Out of space: drop the optional fingerprints (rows are then resent in full)
   // but never lose the pending change itself.
   const slim={};
-  Object.entries(outbox).forEach(([key,item])=>{const {previousHashes,...rest}=item||{};slim[key]=rest});
+  Object.entries(outbox).forEach(([key,item])=>{const {previousHashes,...rest}=item||{};if(key==='zipperClientes')delete rest.previousRows;slim[key]=rest});
   try { localStorage.setItem(OUTBOX_KEY,JSON.stringify(slim)); }
   catch(error) { console.error('Firebase: no se pudo guardar la cola pendiente local.',error); }
 }
@@ -169,7 +169,7 @@ function enqueueLocalChange(key, previousRaw, currentRaw) {
   else {
     const previous=parseArray(previousRaw);
     entry={previousIds:previous.map(row=>typeof row==='object'&&row?row.id:row)};
-    if(key==='zipperProductos') entry.previousRows=previous;
+    if(key==='zipperProductos'||key==='zipperClientes') entry.previousRows=previous;
     else if(!key.startsWith('zipperVisitados-')&&key!=='zipperCategorias'&&key!=='zipperCategoriasEliminadas') entry.previousHashes=rowFingerprints(previous);
   }
   entry.revision=String(Date.now())+'-'+Math.random().toString(36).slice(2);
@@ -441,11 +441,68 @@ async function writeSellerProductRows(rows,previousRows=[]) {
     await batch.commit();
   }
 }
+
+// ===== Clientes: subir SOLO lo que cambió y nunca borrar datos ya completados =====
+// Antes se subía la ficha completa de cada cliente tocado (y al reordenar una ruta, de todo el día);
+// una ficha desactualizada podía pisar RUT, teléfono, dirección o comuna ya completados.
+// Ahora: se compara con cómo estaba el cliente antes del cambio y se envía solo el campo modificado
+// (set con merge). Un dato importante vacío nunca reemplaza uno lleno en la nube.
+const CLIENT_KEEP_FIELDS=['name','rut','phone','address','comuna','razonSocial'];
+function blankClientValue(key,value){if(value==null)return true;const t=String(value).trim();if(!t)return true;if(key==='phone'){const d=t.replace(/\D/g,'');return d===''||d==='569'||d==='56'}return false}
+function clientCloudData(row){const data={};Object.entries(row||{}).forEach(([k,v])=>{if(k==='id'||v===undefined)return;if(CLIENT_KEEP_FIELDS.includes(k)&&blankClientValue(k,v))return;data[k]=v});return data}
+async function writeClientRowsDiff(rows,previousRows=[]) {
+  const before=new Map();
+  (previousRows||[]).forEach(row=>{if(row&&row.id!=null)before.set(String(row.id),row)});
+  const ops=[],seen=new Set();
+  for(const row of rows) {
+    if(!row||row.id==null) continue;
+    const key=String(row.id);seen.add(key);
+    const old=before.get(key),ref=doc(colRef('clients'),safeId(row.id));
+    if(!old||Object.keys(old).length<=1){const data=clientCloudData(row);if(Object.keys(data).length)ops.push({type:'set',ref,data});continue}
+    const changed={};
+    new Set([...Object.keys(row),...Object.keys(old)]).forEach(k=>{
+      if(k==='id') return;
+      if(stableCompareString(row[k]??null)===stableCompareString(old[k]??null)) return;
+      if(CLIENT_KEEP_FIELDS.includes(k)&&blankClientValue(k,row[k])) return;
+      changed[k]=row[k]===undefined?deleteField():row[k];
+    });
+    if(Object.keys(changed).length) ops.push({type:'set',ref,data:changed});
+  }
+  // Clientes que borraste a propósito (estaban antes del cambio y ya no están).
+  for(const key of before.keys()) if(!seen.has(key)) ops.push({type:'delete',ref:doc(colRef('clients'),safeId(key))});
+  for(let start=0;start<ops.length;start+=450) {
+    const batch=writeBatch(db);
+    ops.slice(start,start+450).forEach(op=>op.type==='set'?batch.set(op.ref,op.data,{merge:true}):batch.delete(op.ref));
+    await batch.commit();
+  }
+}
+// Al recibir clientes desde la nube: si en el teléfono un dato importante está lleno y en la nube vacío,
+// se conserva el del teléfono y se repara la nube (así nunca se pierde un RUT, teléfono, dirección o comuna).
+function protectClientRows(serverRows) {
+  const local=new Map(localArray('zipperClientes').filter(r=>r&&r.id!=null).map(r=>[String(r.id),r]));
+  const repairs=[];
+  const merged=serverRows.map(row=>{
+    const mine=local.get(String(row?.id));if(!mine) return row;
+    let fixed=null;
+    CLIENT_KEEP_FIELDS.forEach(k=>{if(blankClientValue(k,row[k])&&!blankClientValue(k,mine[k])){fixed=fixed||{...row};fixed[k]=mine[k]}});
+    if(!fixed) return row;
+    const data={};CLIENT_KEEP_FIELDS.forEach(k=>{if(fixed[k]!==row[k])data[k]=fixed[k]});
+    repairs.push({id:row.id,data});return fixed;
+  });
+  if(repairs.length&&activeProfile?.role==='owner'){
+    (async()=>{try{for(let i=0;i<repairs.length;i+=450){const batch=writeBatch(db);repairs.slice(i,i+450).forEach(r=>batch.set(doc(colRef('clients'),safeId(r.id)),r.data,{merge:true}));await batch.commit()}}catch(e){console.warn('No se pudieron reparar datos de clientes en la nube.',e)}})();
+  }
+  return merged;
+}
 async function writeLocalArrayToCloud(key, rows, previousRows=[], previousHashes=null) {
   if(!activeProfile||activeProfile.role!=='owner') throw new Error('Conecta la cuenta propietaria para sincronizar los cambios pendientes.');
   if(key==='zipperCategorias'||key==='zipperCategoriasEliminadas') {
     const catalog={id:'catalog',categories:localArray('zipperCategorias'),deletedCategories:localArray('zipperCategoriasEliminadas')};
     await setDoc(doc(colRef('settings'),'catalog'),catalog,{merge:true});
+    return;
+  }
+  if(key==='zipperClientes') {
+    await writeClientRowsDiff(rows,previousRows);
     return;
   }
   if(key==='zipperProductos'&&sellerCatalogVersion>=1) {
@@ -493,7 +550,7 @@ async function flushPendingChanges() {
       const [key,item]=entry;
       const previousRows=key.startsWith('zipperVisitados-')
         ?(item.previousIds||[])
-        :key==='zipperProductos'&&Array.isArray(item.previousRows)
+        :(key==='zipperProductos'||key==='zipperClientes')&&Array.isArray(item.previousRows)
           ?item.previousRows
           :(item.previousIds||[]).map(id=>({id}));
       await writeLocalArrayToCloud(key,localArray(key),previousRows,item.previousHashes||null);
@@ -691,7 +748,7 @@ async function startSync(profile) {
     updateSyncIndicator();
   }));
   watch('products',rows=>{if(!pendingCloudCollection('products')){writeLocal('zipperProductos',mergeProductCosts(rows));scheduleRefresh()}});
-  watch('clients',rows=>{if(!pendingCloudCollection('clients')){writeLocal('zipperClientes',rows);scheduleRefresh()}});
+  watch('clients',rows=>{if(!pendingCloudCollection('clients')){writeLocal('zipperClientes',protectClientRows(rows));scheduleRefresh()}});
   watch('sales',rows=>{if(!pendingCloudCollection('sales')){writeLocal('zipperComprobantes',rows);scheduleRefresh()}});
   watch('cashMovements',rows=>{
     if(pendingCloudCollection('cashMovements')) return;

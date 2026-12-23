@@ -25,7 +25,7 @@
   function openSales(clientId){
     const ledger=typeof currentDebtLedger==='function'?currentDebtLedger(clientId):[];
     let paid=ledger.filter(e=>e.kind==='payment').reduce((a,e)=>a+e.amount,0);
-    const sales=getSales();
+    const sales=typeof salesRO==='function'?salesRO():getSales();
     const out=[];
     ledger.filter(e=>e.kind==='sale').forEach(e=>{
       const due=Math.max(0,e.amount-paid);paid=Math.max(0,paid-e.amount);
@@ -34,10 +34,10 @@
     return out;
   }
   function debtors(){
-    const avisos=readJSON(AVISOS_KEY,{});
+    const avisos=readJSON(AVISOS_KEY,{}),cmap=new Map((typeof readArrayRO==='function'?readArrayRO('zipperClientes'):getClients()).map(c=>[String(c?.id),c]));
     return debtClients().map(d=>{
       const open=openSales(d.id),oldest=open[0]?.date||'',days=oldest?daysSince(oldest):0;
-      return {...d,client:clientById(d.id),open,oldest,days,level:level(days),lastNotice:avisos[d.id]||''};
+      return {...d,client:cmap.get(String(d.id)),open,oldest,days,level:level(days),lastNotice:avisos[d.id]||''};
     }).sort((a,b)=>b.days-a.days||b.debt-a.debt);
   }
 
