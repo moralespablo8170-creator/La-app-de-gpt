@@ -28,6 +28,9 @@
     const list=cards(view);
     list.forEach((c,i)=>{if(!c.id)c.id='histSec'+i;
       if(!c.classList.contains('history-card')&&!c.querySelector(':scope > .hist-arriba')){const up=document.createElement('button');up.type='button';up.className='hist-arriba';up.textContent='⬆ Volver arriba';up.onclick=()=>go(nav);c.appendChild(up)}});
+    // Botón "Subir al inicio" al costado del título de cada sección (igual que en Productos).
+    list.forEach(c=>{if(c.querySelector(':scope > .hist-subir-top'))return;const b=document.createElement('button');b.type='button';b.className='subir-inicio subir-mini hist-subir-top';b.textContent='⬆️ Subir al inicio';b.onclick=e=>{e.preventDefault();e.stopPropagation();window.scrollTo({top:0,behavior:'smooth'})};
+      const h=c.querySelector(':scope > h2');if(h)h.insertAdjacentElement('afterend',b);else c.prepend(b)});
     const btns=list.map(c=>{const l=label(c);return '<button type="button" data-id="'+c.id+'"><span>'+l.ico+'</span>'+l.txt+'</button>'});
     if($('sellerAdminOpen'))btns.push('<button type="button" data-act="sellerAdminOpen"><span>👥</span>Vendedores</button>');
     if($('catalogAdminOpen'))btns.push('<button type="button" data-act="catalogAdminOpen"><span>✏️</span>Editar catálogo</button>');
@@ -41,5 +44,14 @@
     render();
     let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(render,150)}).observe(view,{childList:true,attributes:true,attributeFilter:['class']});
   }
+  // Botón flotante ⬆️ cuando bajas mucho en Historial.
+  let flot=null;
+  function flotante(){
+    const v=$('historyView');
+    if(!flot){flot=document.createElement('button');flot.type='button';flot.id='histSubirFlotante';flot.className='subir-flotante';flot.setAttribute('aria-label','Subir al inicio');flot.textContent='⬆️';flot.onclick=()=>window.scrollTo({top:0,behavior:'smooth'});document.body.appendChild(flot)}
+    flot.classList.toggle('visible',!!v&&!v.classList.contains('hidden')&&window.scrollY>600);
+  }
+  window.addEventListener('scroll',flotante,{passive:true});
+  document.addEventListener('click',()=>setTimeout(flotante,50),true);
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(start,0),{once:true});else setTimeout(start,0);
 })();
