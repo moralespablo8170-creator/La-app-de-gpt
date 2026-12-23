@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261223-reimp1';
+const CACHE_NAME = 'zipper-app-pwa-20261223-total1';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -31,7 +31,7 @@ const APP_SHELL = [
   "./fotos-productos.js?v=20261202-vend1",
   "./producto-foto.js?v=20261119-confirma1",
   "./rutas-clientes.js?v=20261119-confirma1",
-  "./proyecciones.js?v=20261117-8",
+  "./proyecciones.js?v=20261223-total1",
   "./firebase-cloud.js?v=20261223-clientes1",
   "./firebase-config.js",
   "./firebase-test-config.js",
