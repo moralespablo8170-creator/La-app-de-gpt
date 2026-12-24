@@ -137,6 +137,7 @@
     <label>Teléfono (WhatsApp) <span class="req">*</span><div class="phone-field"><span>+56 9</span><input id="cfPhone" inputmode="numeric" maxlength="9" placeholder="1234 5678" autocomplete="tel-local"></div></label>
     <div class="grid two"><label>RUT <span class="req">*</span><input id="cfRut" maxlength="12" placeholder="12.345.678-K" autocapitalize="characters"></label><label>Comuna <span class="req">*</span><input id="cfComuna" maxlength="80"></label></div>
     <label>Razón social <span class="req">*</span><input id="cfBusiness" maxlength="180"></label>
+    <fieldset class="hours-field" style="border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px;margin:8px 0"><legend style="font-weight:800;padding:0 4px">🕘 Horario del local</legend><div class="grid two"><label>Abre<input id="cfOpenTime" type="time"></label><label>Cierra<input id="cfCloseTime" type="time"></label></div><label class=""><input id="cfLunchClose" type="checkbox"> Cierra a almorzar</label><div class="grid two hidden" id="cfLunchBox"><label>Desde<input id="cfLunchFrom" type="time"></label><label>Hasta<input id="cfLunchTo" type="time"></label></div></fieldset>
     <label>Observaciones (opcional)<input id="cfNotes" maxlength="200"></label>
     <h3 style="margin-top:12px">Mi ruta para este cliente</h3>
     <div class="grid two"><label>Semana A · día<select id="cfDayA"></select></label><label>Semana A · posición<input id="cfPosA" type="number" min="1" inputmode="numeric" placeholder="Al final"></label></div>
@@ -155,7 +156,7 @@
 <div id="sellerStatus" class="toast fade" role="status" aria-live="polite"></div>
 <nav class="tabs hide" id="sellerNav" aria-label="Navegación principal"><button class="tab active" id="navHome" data-tab="route" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-8 9 8M5 10v11h5v-7h4v7h5V10"></path></svg><span>Inicio</span></button><button class="tab" id="navClients" data-tab="clients" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="7" r="3"></circle><circle cx="17" cy="8" r="2.5"></circle><path d="M2 21v-3a6 6 0 0 1 12 0v3M15 14a5 5 0 0 1 7 5v2"></path></svg><span>Clientes</span></button></nav>
 <script src="./fotos-productos.js?v=20261202-vend1"></script>
-<script type="module" src="./seller-app.js?v=20261203-tel2"></script>
+<script type="module" src="./seller-app.js?v=20261223-horario1"></script>
 <script src="./vendedor-catalogo.js?v=20261117-3"></script>
 <script>
 (function(){

@@ -59,7 +59,24 @@ function lockRevokedSeller(){
 }
 // Dirección tocable: abre Google Maps con la dirección del cliente (y su comuna).
 function phoneLink(c,fallback){let d=String(c?.phone||'').replace(/\D/g,'');if(d.length===8)d='569'+d;if(d.length===9&&d.startsWith('9'))d='56'+d;const raw=String(c?.phone||'').trim();if(!/^569\d{8}$/.test(d))return safeText(raw||fallback||'');return '<a class="wa-link" href="https://wa.me/'+d+'" target="_blank" rel="noopener">📱 +56 9 '+d.slice(3,7)+' '+d.slice(7)+'</a>'}
-function mapLink(c,fallback){const a=String(c?.address||'').trim();if(!a)return safeText(fallback||'');const q=encodeURIComponent([a,c?.comuna,'Chile'].filter(Boolean).join(', '));return '<a class="map-link" href="https://www.google.com/maps/search/?api=1&query='+q+'" target="_blank" rel="noopener">📍 '+safeText(a)+'</a>'}
+function mapLink(c,fallback){return mapLinkBase(c,fallback)+clientHoursHtml(c)}
+// Horario del local (abre, cierra y si cierra a almorzar). Muestra "🔴 cerrado ahora" fuera de horario.
+function clientHoursHtml(c){
+ const ok=v=>/^\d{2}:\d{2}$/.test(String(v||''))?String(v):'';
+ const o=ok(c?.openTime),cl=ok(c?.closeTime),lf=ok(c?.lunchFrom),lt=ok(c?.lunchTo),lunch=!!(c?.lunchClose&&lf&&lt);
+ if(!o&&!cl&&!lunch)return '';
+ if(!document.getElementById('clientHoursCss')){const st=document.createElement('style');st.id='clientHoursCss';st.textContent='.client-hours{display:block;font-size:12.5px;color:#475569;margin-top:2px}.client-hours.closed{color:#b91c1c;font-weight:700}';document.head.appendChild(st)}
+ const n=new Date(),hm=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+ let open=true;
+ if(o&&cl)open=cl>o?(hm>=o&&hm<cl):(hm>=o||hm<cl);else if(o)open=hm>=o;else if(cl)open=hm<cl;
+ if(lunch&&hm>=lf&&hm<lt)open=false;
+ let t='🕘 '+(o?'Abre '+o:'')+(o&&cl?' · ':'')+(cl?'Cierra '+cl:'');
+ t+=lunch?' · Almuerzo '+lf+'–'+lt:(c?.lunchClose===false?' · No cierra a almorzar':'');
+ return '<span class="client-hours'+(open?'':' closed')+'">'+t+(open?'':' · 🔴 cerrado ahora')+'</span>';
+}
+function hoursFormRead(p){const v=id=>($(p+id)?.value||'').trim(),lc=!!$(p+'LunchClose')?.checked;return {openTime:v('OpenTime'),closeTime:v('CloseTime'),lunchClose:lc,lunchFrom:lc?v('LunchFrom'):'',lunchTo:lc?v('LunchTo'):''}}
+function hoursFormFill(p,c){if(!$(p+'OpenTime'))return;$(p+'OpenTime').value=c?.openTime||'';$(p+'CloseTime').value=c?.closeTime||'';$(p+'LunchClose').checked=!!c?.lunchClose;$(p+'LunchFrom').value=c?.lunchFrom||'';$(p+'LunchTo').value=c?.lunchTo||'';$(p+'LunchBox').classList.toggle('hidden',!c?.lunchClose);$(p+'LunchClose').onchange=()=>$(p+'LunchBox').classList.toggle('hidden',!$(p+'LunchClose').checked)}
+function mapLinkBase(c,fallback){const a=String(c?.address||'').trim();if(!a)return safeText(fallback||'');const q=encodeURIComponent([a,c?.comuna,'Chile'].filter(Boolean).join(', '));return '<a class="map-link" href="https://www.google.com/maps/search/?api=1&query='+q+'" target="_blank" rel="noopener">📍 '+safeText(a)+'</a>'}
 function safeText(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function money(value){return '$'+Math.round(Number(value)||0).toLocaleString('es-CL')}
 const norm=s=>String(s||'').toLocaleLowerCase('es').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/\s+/g,' ').trim();
@@ -391,7 +408,7 @@ function openClientEditor(id,preset){
  const c=id?clients.find(x=>String(x.id)===String(id)):null;editingClientId=c?c.id:null;
  tab('clients');$('clientEditor').classList.remove('hide');$('newClientButton').classList.add('hide');
  $('clientFormTitle').textContent=c?'Editar cliente':'Nuevo cliente';
- $('cfName').value=c?.name||'';$('cfAddress').value=c?.address||'';$('cfPhone').value=(()=>{const d=String(c?.phone||'').replace(/\D/g,'');return d.length>=8?d.slice(-8).replace(/(\d{4})(\d{4})/,'$1 $2'):''})();$('cfRut').value=c?.rut||'';$('cfBusiness').value=c?.razonSocial||'';$('cfComuna').value=c?.comuna||'';$('cfNotes').value=c?.observations||'';document.querySelectorAll('#clientEditor .field-error').forEach(x=>x.classList.remove('field-error'));
+ $('cfName').value=c?.name||'';$('cfAddress').value=c?.address||'';$('cfPhone').value=(()=>{const d=String(c?.phone||'').replace(/\D/g,'');return d.length>=8?d.slice(-8).replace(/(\d{4})(\d{4})/,'$1 $2'):''})();$('cfRut').value=c?.rut||'';$('cfBusiness').value=c?.razonSocial||'';$('cfComuna').value=c?.comuna||'';$('cfNotes').value=c?.observations||'';hoursFormFill('cf',c);document.querySelectorAll('#clientEditor .field-error').forEach(x=>x.classList.remove('field-error'));
  const a=c?routeFor(c,'A'):(preset?.week==='A'?{day:preset.day}:null),b=c?routeFor(c,'B'):(preset?.week==='B'?{day:preset.day}:null);
  fillDays($('cfDayA'),a?.day);fillDays($('cfDayB'),b?.day);$('cfPosA').value=a?.position&&a.position<999999?a.position:'';$('cfPosB').value=b?.position&&b.position<999999?b.position:'';
  $('cfMsg').textContent='';$('clientEditor').scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>$('cfName').focus(),300);
@@ -423,7 +440,7 @@ async function saveClientForm(){
  if(!dayA&&!dayB)return fieldError('cfDayA','Elige al menos un día de visita (Semana A o B) para que quede en tu ruta.');
  const existing=editingClientId?clients.find(x=>String(x.id)===String(editingClientId)):null;
  if(clients.some(c=>c!==existing&&norm(c.name)===norm(name)&&norm(c.address)===norm(address))){msg.textContent='Ya tienes un cliente con ese nombre y dirección.';return}
- const data={name,address,phone,rut,razonSocial:$('cfBusiness').value.trim(),comuna:$('cfComuna').value.trim(),observations:$('cfNotes').value.trim(),sendInvoice:true};
+ const data={name,address,phone,rut,razonSocial:$('cfBusiness').value.trim(),comuna:$('cfComuna').value.trim(),observations:$('cfNotes').value.trim(),...hoursFormRead('cf'),sendInvoice:true};
  $('cfSave').disabled=true;
  try{
   let client=existing;
