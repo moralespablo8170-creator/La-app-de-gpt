@@ -3,6 +3,7 @@
 (function(){
   const LINKS=[
     {label:'💵 Caja',find:v=>v.querySelector('#cashDate')?.closest('.card')},
+    {label:'🎯 Meta del mes',find:v=>v.querySelector('#peCard')},
     {label:'💸 Salidas',find:v=>heading(v,'h3','salidas de efectivo')},
     {label:'🧾 Saldos pendientes',find:v=>heading(v,'h3','saldo actual por cliente')},
     {label:'💰 Abonos',find:v=>heading(v,'h3','dinero recibido')},
