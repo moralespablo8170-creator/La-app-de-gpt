@@ -10,6 +10,7 @@
     const k=(card.querySelector('.kicker')?.textContent||'').trim().toUpperCase();
     let h=(card.querySelector('h2')?.textContent||'').replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu,'').trim();
     if(card.id==='hcCard')return {ico:'👥',txt:'Por cliente'};
+    if(card.id==='factCard')return {ico:'📑',txt:'Facturación'};
     if(/catálogo/i.test(h))return {ico:'📒',txt:'Catálogo'};
     if(k==='FIREBASE'||/nube/i.test(h))return {ico:'☁️',txt:'Firebase'};
     if(/respaldo/i.test(h))return {ico:'💾',txt:'Respaldo'};
@@ -39,7 +40,7 @@
   function start(){
     const view=$('historyView');if(!view)return;
     const css=document.createElement('style');
-    css.textContent='.hist-atajos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:0 0 14px;scroll-margin-top:12px}.hist-atajos button{display:flex;align-items:center;gap:6px;min-height:48px;padding:6px 10px;border-radius:14px;border:2px solid #1d4ed8;background:#eff6ff;color:#1e3a8a;font-weight:900;font-size:15px;text-align:left;margin:0}.hist-atajos button span{font-size:18px}.hist-atajos button[data-act]{background:#1d4ed8;color:#fff}#historyView > section.card{scroll-margin-top:12px}.hist-arriba{display:block;width:100%;margin:14px 0 0;min-height:44px;border-radius:12px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;font-weight:800}';
+    css.textContent='.hist-atajos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin:0 0 14px;scroll-margin-top:12px}.hist-atajos button{display:flex;align-items:center;gap:6px;min-height:48px;padding:6px 10px;border-radius:14px;border:2px solid #1d4ed8;background:#eff6ff;color:#1e3a8a;font-weight:900;font-size:15px;text-align:left;margin:0}.hist-atajos button span{font-size:18px}#historyView > section.card{scroll-margin-top:12px}.hist-arriba{display:block;width:100%;margin:14px 0 0;min-height:44px;border-radius:12px;border:1px solid #cbd5e1;background:#f1f5f9;color:#0f172a;font-weight:800}';
     document.head.appendChild(css);
     render();
     let t=null;new MutationObserver(()=>{clearTimeout(t);t=setTimeout(render,150)}).observe(view,{childList:true,attributes:true,attributeFilter:['class']});
