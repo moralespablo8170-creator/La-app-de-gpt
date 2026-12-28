@@ -20,32 +20,43 @@
     return all.filter(s=>(!from||sDate(s)>=from)&&(!to||sDate(s)<=to)&&(typeof historyMatches!=='function'||historyMatches(s,text)));
   }
   function rangeLabel(){const f=$('historyFrom')?.value,t=$('historyTo')?.value;return f&&t?(f===t?nice(f):nice(f)+' → '+nice(t)):f?'Desde '+nice(f):t?'Hasta '+nice(t):'Todo'}
-  function row(s){
-    const send=state(s)==='send';
-    return '<article class="fact-row'+(send?' fact-send':'')+'"><div><strong>#'+e$(s.folio)+' · '+e$(s.cliente)+'</strong>'+(send?' <span class="badge badge-red">Enviar factura</span>':'')+'<span>'+e$(nice(sDate(s)))+' · '+m$(total(s))+'</span></div><button type="button" class="primary fact-open" data-id="'+e$(s.id)+'">📄 Facturar</button></article>';
+  // Una fila por CLIENTE atendido en el período (todas sus ventas juntas = una factura).
+  function clientRow(e,i){
+    const send=!!e.pending,c=e.client;
+    const remIds=typeof remedyProductIds==='function'?remedyProductIds():new Set();
+    const net=typeof invoiceSaleTotal==='function'?Math.round(e.sales.reduce((a,s)=>a+invoiceSaleTotal(s,remIds),0)/1.19):0;
+    const dates=[...e.dates].sort().map(d=>typeof historyNiceDate==='function'?historyNiceDate(d):d);
+    return '<article class="fact-row'+(send?' fact-send':'')+'"><div><strong>'+e$(e.name)+'</strong>'+(send?' <span class="badge badge-red">Enviar factura</span>':'')+
+      '<span>RUT: '+e$(c?.rut||'Sin RUT')+(c?.razonSocial?' · '+e$(c.razonSocial):'')+'</span>'+
+      '<span>🛒 '+e$(dates.join(', '))+' · '+e.sales.length+(e.sales.length===1?' venta':' ventas')+' · '+m$(e.total)+(net?' · Neto a facturar '+m$(net):'')+'</span></div>'+
+      '<button type="button" class="primary fact-client" data-i="'+i+'">📄 Facturar</button></article>';
   }
+  let rows=[];
   function render(){
     const body=$('factBody');if(!body)return;
-    const all=allSales(),last=all[0],list=inRange(all),send=list.filter(s=>state(s)==='send');
+    rows=(typeof attendedClients==='function'?attendedClients():[]).filter(e=>e.sales&&e.sales.length);
+    rows.forEach(e=>{if(e.total==null)e.total=e.sales.reduce((a,s)=>a+total(s),0)});
+    const idx=rows.map((e,i)=>i),send=idx.filter(i=>rows[i].pending),grand=rows.reduce((a,e)=>a+e.total,0);
     body.innerHTML=
-      (last?'<div class="fact-last"><div class="fact-last-head">Última venta</div><strong>#'+e$(last.folio)+' · '+e$(last.cliente)+'</strong>'+(state(last)==='send'?' <span class="badge badge-red">Enviar factura</span>':'')+'<span>'+e$(nice(sDate(last)))+' · '+m$(total(last))+'</span>'+
-        '<button type="button" class="primary wide fact-open" data-id="'+e$(last.id)+'">📄 Datos para facturar: abrir SII y copiar todo en orden</button></div>':'<p class="muted">Todavía no hay ventas.</p>')+
+      '<p class="fact-range">📅 Período: <b>'+e$(rangeLabel())+'</b> <small>(se cambia arriba, en Hoy / Esta semana / flechas / Desde–Hasta)</small></p>'+
+      '<p class="fact-sum"><b>'+rows.length+'</b> '+(rows.length===1?'cliente':'clientes')+' con ventas · '+m$(grand)+'</p>'+
       '<div class="fact-sii"><button type="button" class="secondary fact-sii-open" data-kind="afecta">🔗 Abrir SII · Factura normal</button><button type="button" class="secondary fact-sii-open" data-kind="exenta">🍂 Abrir SII · Factura exenta</button></div>'+
-      '<p class="fact-range">📅 Período: <b>'+e$(rangeLabel())+'</b> <small>(se cambia arriba, en Hoy / Esta semana / Desde–Hasta)</small></p>'+
+      (rows.length?'<button type="button" class="secondary wide fact-copy-list">📋 Copiar lista de clientes para facturar</button>':'')+
       '<h3 class="fact-h fact-h-send">🔴 Marcados "Enviar factura" ('+send.length+')</h3>'+
-      (send.length?send.slice(0,st.shown).map(row).join('')+(send.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más marcados ('+(send.length-st.shown)+')</button>':''):'<p class="muted">Ningún cliente marcado con "Enviar factura" en este período.</p>')+
-      '<h3 class="fact-h">🧾 Todas las ventas del período ('+list.length+')</h3>'+
-      (list.length?list.slice(0,st.shown).map(row).join('')+(list.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más ('+(list.length-st.shown)+')</button>':''):'<p class="muted empty-state">No hay ventas en este período.</p>');
+      (send.length?send.map(i=>clientRow(rows[i],i)).join(''):'<p class="muted">Ningún cliente marcado con "Enviar factura" en este período.</p>')+
+      '<h3 class="fact-h">👥 Todos los clientes del período ('+rows.length+')</h3>'+
+      (rows.length?idx.slice(0,st.shown).map(i=>clientRow(rows[i],i)).join('')+(rows.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más ('+(rows.length-st.shown)+')</button>':''):'<p class="muted empty-state">No hay ventas en este período.</p>');
   }
   let rt=null;const later=()=>{clearTimeout(rt);rt=setTimeout(()=>{st.shown=30;render()},120)};
   function build(){
     const view=$('historyView');if(!view||$('factCard'))return;
     const anchor=view.querySelector('section.history-card');if(!anchor)return;
     const card=document.createElement('section');card.className='card fact-card';card.id='factCard';
-    card.innerHTML='<div class="kicker">SII</div><h2>🧾 Facturación</h2><p class="muted">Toca <b>Facturar</b> en una venta: se abre la ventana con el botón para abrir el SII y copiar el RUT, nombre, cantidades y precios en orden.</p><div id="factBody"></div>';
+    card.innerHTML='<div class="kicker">SII</div><h2>🧾 Facturación</h2><p class="muted">Cada cliente atendido en el período, con todas sus ventas juntas. Toca <b>Facturar</b>: se abre el resumen con el botón para abrir el SII y copiar el RUT, nombre, cantidades y precios en orden.</p><div id="factBody"></div>';
     anchor.insertAdjacentElement('afterend',card);
     card.addEventListener('click',ev=>{
-      const o=ev.target.closest('.fact-open');if(o){if(typeof openInvoiceDetail==='function')openInvoiceDetail(o.dataset.id);return}
+      const o=ev.target.closest('.fact-client');if(o){const r=rows[Number(o.dataset.i)];if(r&&typeof openClientInvoiceSummary==='function')openClientInvoiceSummary(r);return}
+      if(ev.target.closest('.fact-copy-list')){if(typeof copyAttendedClients==='function')copyAttendedClients(rows);return}
       const s=ev.target.closest('.fact-sii-open');if(s){const url=typeof SII_URL!=='undefined'&&SII_URL[s.dataset.kind];if(url){if(typeof openSii==='function')openSii(url);else window.open(url,'zipperSII')}return}
       if(ev.target.closest('.fact-more')){st.shown+=30;render()}
     });
