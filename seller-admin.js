@@ -291,7 +291,7 @@ async function refresh(){
   if(docs.sales!==null)sales=docs.sales.map(d=>({id:d.id,...d.data()})).filter(s=>s.collectionStatus!=='cancelled');
   if(docs.visits!==null)visits=docs.visits.map(d=>({id:d.id,...d.data()}));
   if(docs.cashMovements!==null)cash=docs.cashMovements.map(d=>({id:d.id,...d.data()}));
-  if(docs.clients!==null)clients=docs.clients.map(d=>({id:d.id,...d.data()}));
+  if(docs.clients!==null)clients=docs.clients.map(d=>({id:d.id,...d.data()})).filter(c=>!c.deleted);
   if(selectedSellerId&&!sellers.some(s=>s.uid===selectedSellerId))selectedSellerId=null;
   if(!selectedSellerId&&sellers.length)selectedSellerId=sellers[0].uid;
   $('adminOwnerName').textContent=owner.displayName||owner.email||'Propietario';
