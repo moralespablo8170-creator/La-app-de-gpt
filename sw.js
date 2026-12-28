@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261228-fact3';
+const CACHE_NAME = 'zipper-app-pwa-20261228-fact4';
 const APP_SHELL = [
   "./",
   "./index.html",
