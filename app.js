@@ -1119,6 +1119,10 @@ function shiftHistoryRange(direction){
  $('historyFrom').value=historyAddDays(from,direction*days);$('historyTo').value=historyAddDays(to,direction*days);
  historyQuick='';renderHistory();
 }
+// "Hecho": factura ya hecha para ese cliente (independiente de 'Enviar factura'). Se guarda en cada venta.
+function clientRowMade(e){return !!(e&&e.sales&&e.sales.length&&e.sales.every(s=>s.invoiceMade))}
+function setClientInvoiceMade(e,on){const ids=new Set((e?.sales||[]).map(s=>String(s.id)));if(!ids.size)return false;const now=new Date().toISOString();const all=readArray('zipperComprobantes').map(s=>{if(!ids.has(String(s.id)))return s;const n={...s};if(on)n.invoiceMade=now;else delete n.invoiceMade;return n});return writeArray('zipperComprobantes',all)}
+function invoiceMadeButton(e,i){return clientRowMade(e)?'<button class="secondary invoice-made-toggle" data-index="'+i+'" data-on="0" type="button">↩️ Desmarcar hecho</button>':'<button class="invoice-made-toggle invoice-made-btn" data-index="'+i+'" data-on="1" type="button">✅ Marcar como hecho</button>'}
 function saleInvoiceState(s){return s.invoiceState||(clientById(s.clienteId)?.sendInvoice?'send':'normal')}
 function invoiceBadge(state){return state==='send'?'<span class="badge badge-red">Enviar factura</span>':state==='done'?'<span class="badge badge-green">Factura enviada</span>':''}
 function historyMatches(s,text){
@@ -1148,7 +1152,7 @@ function attendedClients(){
   if(text&&![c.name,c.rut,c.razonSocial].some(x=>String(x??'').toLowerCase().includes(text)))return;
   const e=entry(String(c.id),c.name,c.id);if(!e.dates.has(v.date))e.visitedOnly.add(v.date);
  });
- return [...map.values()].map(e=>({...e,total:e.sales.reduce((a,s)=>a+saleTotal(s),0),pending:e.sales.filter(s=>saleInvoiceState(s)==='send').length,done:e.sales.filter(s=>saleInvoiceState(s)==='done').length})).sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name));
+ return [...map.values()].map(e=>({...e,total:e.sales.reduce((a,s)=>a+saleTotal(s),0),pending:e.sales.filter(s=>saleInvoiceState(s)==='send').length,done:e.sales.filter(s=>saleInvoiceState(s)==='done').length})).sort((a,b)=>(clientRowMade(a)-clientRowMade(b))||b.total-a.total||a.name.localeCompare(b.name));
 }
 function renderHistorySummary(){
  const box=$('historySummary');if(!box)return;
@@ -1175,13 +1179,16 @@ function renderHistory(){
   bindHistoryReprint();
  }else if(historyType==='clients'){
   const rows=attendedClients(),remIds=remedyProductIds();
-  out.innerHTML=rows.length?'<div class="actions history-tools"><button id="historyCopyClients" class="secondary" type="button">📋 Copiar lista para facturar</button></div>'+rows.map((e,i)=>{
+  const withSales=rows.filter(e=>e.sales.length),madeN=withSales.filter(clientRowMade).length;
+  out.innerHTML=rows.length?'<div class="actions history-tools"><button id="historyCopyClients" class="secondary" type="button">📋 Copiar lista para facturar</button></div><p class="invoice-made-count">✅ Hechos: <b>'+madeN+'</b> de '+withSales.length+' clientes'+(madeN&&madeN<withSales.length?' · faltan '+(withSales.length-madeN):madeN&&madeN===withSales.length?' · ¡todos listos!':'')+'</p>'+rows.map((e,i)=>{
    const c=e.client,dates=[...e.dates].sort().map(d=>historyNiceDate(d)),visits=[...e.visitedOnly].sort().map(d=>historyNiceDate(d));
-   return '<article class="history-row client-attended'+(e.pending?' needs-invoice':'')+'"><div><strong>'+esc(e.name)+' '+(e.pending?'<span class="badge badge-red">Enviar factura'+(e.pending>1?' ('+e.pending+')':'')+'</span>':e.done&&e.done===e.sales.length?'<span class="badge badge-green">Factura enviada</span>':'')+(e.sales.length?'':'<span class="badge badge-gray">Visitado sin venta</span>')+'</strong><span>RUT: '+esc(c?.rut||'Sin RUT')+(c?.razonSocial?' · '+esc(c.razonSocial):'')+'</span><span>'+(dates.length?'🛒 '+esc(dates.join(', ')):'')+(visits.length?(dates.length?' · ':'')+'👣 Visitado: '+esc(visits.join(', ')):'')+'</span></div><div class="actions-small">'+(e.sales.length?'<strong>'+money(e.total)+'</strong><span class="muted">'+plural(e.sales.length,'venta','ventas')+' · Neto a facturar '+money(Math.round(e.sales.reduce((a,s)=>a+invoiceSaleTotal(s,remIds),0)/1.19))+'</span>':'<span class="muted">Sin venta en este período</span>')+(e.sales.length?'<button class="secondary client-invoice" data-index="'+i+'" type="button">📄 Resumen para facturar</button><button class="secondary client-sales" data-index="'+i+'" type="button">Ver ventas</button>':'')+'</div></article>';
+   const made=clientRowMade(e);
+   return '<article class="history-row client-attended'+(e.pending&&!made?' needs-invoice':'')+(made?' invoice-made':'')+'"><div><strong>'+esc(e.name)+' '+(made?'<span class="badge badge-green">✔ Hecho</span> ':'')+(e.pending&&!made?'<span class="badge badge-red">Enviar factura'+(e.pending>1?' ('+e.pending+')':'')+'</span>':e.done&&e.done===e.sales.length?'<span class="badge badge-green">Factura enviada</span>':'')+(e.sales.length?'':'<span class="badge badge-gray">Visitado sin venta</span>')+'</strong><span>RUT: '+esc(c?.rut||'Sin RUT')+(c?.razonSocial?' · '+esc(c.razonSocial):'')+'</span><span>'+(dates.length?'🛒 '+esc(dates.join(', ')):'')+(visits.length?(dates.length?' · ':'')+'👣 Visitado: '+esc(visits.join(', ')):'')+'</span></div><div class="actions-small">'+(e.sales.length?'<strong>'+money(e.total)+'</strong><span class="muted">'+plural(e.sales.length,'venta','ventas')+' · Neto a facturar '+money(Math.round(e.sales.reduce((a,s)=>a+invoiceSaleTotal(s,remIds),0)/1.19))+'</span>':'<span class="muted">Sin venta en este período</span>')+(e.sales.length?'<button class="secondary client-invoice" data-index="'+i+'" type="button">📄 Resumen para facturar</button><button class="secondary client-sales" data-index="'+i+'" type="button">Ver ventas</button>'+invoiceMadeButton(e,i):'')+'</div></article>';
   }).join(''):'<p class="muted empty-state">👥 No se atendieron clientes en este período.</p>';
   document.querySelectorAll('.client-invoice').forEach(b=>b.onclick=()=>openClientInvoiceSummary(rows[Number(b.dataset.index)]));
   document.querySelectorAll('.client-sales').forEach(b=>b.onclick=()=>{const e=rows[Number(b.dataset.index)];$('historySearch').value=e.client?.rut||e.name;setHistoryType('sales')});
   const copy=$('historyCopyClients');if(copy)copy.onclick=()=>copyAttendedClients(rows);
+  document.querySelectorAll('#historyOutput .invoice-made-toggle').forEach(b=>b.onclick=()=>{const e=rows[Number(b.dataset.index)];if(e&&setClientInvoiceMade(e,b.dataset.on==='1')){renderHistory();try{window.zipperFacturacion&&zipperFacturacion.render()}catch(_){}}});
  }else if(historyType==='pending'){
   const rows=getSales().filter(s=>s.paymentStatus==='pending'||s.paymentMethod==='pending').filter(s=>(!from||saleDate(s)>=from)&&(!to||saleDate(s)<=to)&&historyMatches(s,String($('historySearch')?.value||'').trim().toLowerCase())).sort((a,b)=>saleDate(a).localeCompare(saleDate(b)));
   const total=debtClients().reduce((a,s)=>a+s.debt,0);
