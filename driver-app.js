@@ -60,6 +60,21 @@ function watch(){
 const toDeliver=()=>pending.filter(s=>saleDay(s)<localDate());
 const deliveredToday=()=>delivered.filter(s=>String(s.deliveredAt||s.collectedAt||'').slice(0,10)===localDate());
 const clientOf=s=>clients.get(String(s.clienteId))||{name:s.cliente||'Cliente'};
+
+// Horario del local (abre, cierra y si cierra a almorzar). Muestra "🔴 cerrado ahora" fuera de horario.
+function clientHoursHtml(c){
+ const ok=v=>/^\d{2}:\d{2}$/.test(String(v||''))?String(v):'';
+ const o=ok(c?.openTime),cl=ok(c?.closeTime),lf=ok(c?.lunchFrom),lt=ok(c?.lunchTo),lunch=!!(c?.lunchClose&&lf&&lt);
+ if(!o&&!cl&&!lunch)return '';
+ if(!document.getElementById('clientHoursCss')){const st=document.createElement('style');st.id='clientHoursCss';st.textContent='.client-hours{display:block;font-size:12.5px;color:#475569;margin-top:2px}.client-hours.closed{color:#b91c1c;font-weight:700}';document.head.appendChild(st)}
+ const n=new Date(),hm=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0');
+ let open=true;
+ if(o&&cl)open=cl>o?(hm>=o&&hm<cl):(hm>=o||hm<cl);else if(o)open=hm>=o;else if(cl)open=hm<cl;
+ if(lunch&&hm>=lf&&hm<lt)open=false;
+ let t='🕘 '+(o?'Abre '+o:'')+(o&&cl?' · ':'')+(cl?'Cierra '+cl:'');
+ t+=lunch?' · Almuerzo '+lf+'–'+lt:(c?.lunchClose===false?' · No cierra a almorzar':'');
+ return '<span class="client-hours'+(open?'':' closed')+'">'+t+(open?'':' · 🔴 cerrado ahora')+'</span>';
+}
 const fullAddress=c=>[c.address,c.comuna,'Santiago','Chile'].filter(Boolean).join(', ');
 const sessionOpen=()=>!!session&&session.status==='open';
 function sortedPending(){
@@ -70,7 +85,7 @@ function deliveryCard(s,i,kind){
  const c=clientOf(s),pay=s.paymentMethod==='transfer'?'transfer':'cash',phone=String(c.phone||'').replace(/\D/g,'');
  const items=(s.items||[]).map(x=>x.qty+' × '+safe(x.desc)).join(' · ');
  const done=kind==='done',rej=s.collectionStatus==='delivery_rejected';
- return '<div class="delivery'+(done?(rej?' rej':' done'):'')+'"><div class="d-top"><div class="d-num">'+(done?(rej?'✖':'✓'):(i+1))+'</div><div><div class="d-name">'+safe(c.name)+'</div><div class="d-info">📍 '+safe(c.address||'Sin dirección')+(c.comuna?', '+safe(c.comuna):'')+'</div></div><div class="d-amount">'+money(s.total)+'<small><span class="pay-tag pay-'+pay+'">'+(pay==='transfer'?'🏦 Transferencia':'💵 Efectivo')+'</span></small></div></div>'+
+ return '<div class="delivery'+(done?(rej?' rej':' done'):'')+'"><div class="d-top"><div class="d-num">'+(done?(rej?'✖':'✓'):(i+1))+'</div><div><div class="d-name">'+safe(c.name)+'</div><div class="d-info">📍 '+safe(c.address||'Sin dirección')+(c.comuna?', '+safe(c.comuna):'')+'</div>'+clientHoursHtml(c)+'</div><div class="d-amount">'+money(s.total)+'<small><span class="pay-tag pay-'+pay+'">'+(pay==='transfer'?'🏦 Transferencia':'💵 Efectivo')+'</span></small></div></div>'+
   '<div class="d-info">'+(phone?'📞 <a href="tel:+'+safe(phone)+'">'+safe(phone)+'</a> · <a href="https://wa.me/'+safe(phone)+'" target="_blank" rel="noopener">WhatsApp</a> · ':'')+'<a href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(fullAddress(c))+'" target="_blank" rel="noopener">🧭 Cómo llegar</a>'+(c.observations?'<br>📝 '+safe(c.observations):'')+(c.rut?'<br>RUT '+safe(c.rut)+(c.razonSocial?' · '+safe(c.razonSocial):''):'')+'</div>'+
   '<div class="d-items">🧾 Pedido #'+safe(s.folio||'')+' del '+safe(saleDay(s))+'<br>'+items+'</div>'+
   (done?'<div class="d-info">'+(rej?'Rechazado'+(s.deliveryNote?': '+safe(s.deliveryNote):''):'Entregado · pagó con '+(pay==='transfer'?'transferencia':'efectivo')+(s.paymentMethodOriginal&&s.paymentMethodOriginal!==pay?' (cambió)':''))+'</div>'

@@ -238,7 +238,8 @@ service cloud.firestore {
           && request.resource.data.assignedSellerUids == resource.data.assignedSellerUids
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['name', 'rut', 'razonSocial', 'comuna', 'observations',
-              'sendInvoice', 'phone', 'address', 'active', 'sellerRoutes'])
+              'sendInvoice', 'phone', 'address', 'active', 'sellerRoutes',
+              'openTime', 'closeTime', 'lunchClose', 'lunchFrom', 'lunchTo'])
           && request.resource.data.sellerRoutes.diff(resource.data.sellerRoutes)
             .affectedKeys().hasOnly([request.auth.uid]));
       allow delete: if isOwner(orgId);
