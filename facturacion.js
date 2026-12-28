@@ -5,40 +5,39 @@
 (function(){
   'use strict';
   const $=id=>document.getElementById(id);
-  const st={filter:'send',shown:20};
+  const st={shown:30};
   const e$=v=>typeof esc==='function'?esc(v):String(v??'');
   const m$=n=>typeof money==='function'?money(n):'$'+Math.round(n||0);
   const sDate=s=>typeof saleDate==='function'?saleDate(s):String(s.fecha||'').slice(0,10);
   const nice=d=>typeof historyNiceDate==='function'?historyNiceDate(d,true):d;
-  const today=()=>typeof localDate==='function'?localDate():new Date().toISOString().slice(0,10);
   const state=s=>typeof saleInvoiceState==='function'?saleInvoiceState(s):'normal';
-  const badge=s=>typeof invoiceBadge==='function'?invoiceBadge(state(s)):'';
   const total=s=>typeof saleTotal==='function'?saleTotal(s):0;
-  function sales(){
-    let list=[];try{list=(typeof ownSales==='function'?ownSales():getSales())}catch(_){list=[]}
-    return list.slice().sort((a,b)=>sDate(b).localeCompare(sDate(a))||Number(b.folio||0)-Number(a.folio||0));
+  const byNewest=(a,b)=>sDate(b).localeCompare(sDate(a))||Number(b.folio||0)-Number(a.folio||0);
+  function allSales(){let l=[];try{l=(typeof ownSales==='function'?ownSales():getSales())}catch(_){l=[]}return l.slice().sort(byNewest)}
+  // Mismo período y búsqueda que arriba en Historial (Hoy, Esta semana, Desde/Hasta, Buscar).
+  function inRange(all){
+    const from=$('historyFrom')?.value||'',to=$('historyTo')?.value||'',text=String($('historySearch')?.value||'').trim().toLowerCase();
+    return all.filter(s=>(!from||sDate(s)>=from)&&(!to||sDate(s)<=to)&&(typeof historyMatches!=='function'||historyMatches(s,text)));
   }
-  function filtered(all){
-    const t=today(),d7=new Date();d7.setDate(d7.getDate()-6);
-    const w=d7.getFullYear()+'-'+String(d7.getMonth()+1).padStart(2,'0')+'-'+String(d7.getDate()).padStart(2,'0');
-    if(st.filter==='send')return all.filter(s=>state(s)==='send'&&sDate(s)>=w);
-    if(st.filter==='today')return all.filter(s=>sDate(s)===t);
-    return all.filter(s=>sDate(s)>=w);
-  }
+  function rangeLabel(){const f=$('historyFrom')?.value,t=$('historyTo')?.value;return f&&t?(f===t?nice(f):nice(f)+' → '+nice(t)):f?'Desde '+nice(f):t?'Hasta '+nice(t):'Todo'}
   function row(s){
-    return '<article class="fact-row"><div><strong>#'+e$(s.folio)+' · '+e$(s.cliente)+'</strong> '+badge(s)+'<span>'+e$(nice(sDate(s)))+' · '+m$(total(s))+'</span></div><button type="button" class="primary fact-open" data-id="'+e$(s.id)+'">📄 Facturar</button></article>';
+    const send=state(s)==='send';
+    return '<article class="fact-row'+(send?' fact-send':'')+'"><div><strong>#'+e$(s.folio)+' · '+e$(s.cliente)+'</strong>'+(send?' <span class="badge badge-red">Enviar factura</span>':'')+'<span>'+e$(nice(sDate(s)))+' · '+m$(total(s))+'</span></div><button type="button" class="primary fact-open" data-id="'+e$(s.id)+'">📄 Facturar</button></article>';
   }
   function render(){
     const body=$('factBody');if(!body)return;
-    const all=sales(),last=all[0];
-    const list=filtered(all);
+    const all=allSales(),last=all[0],list=inRange(all),send=list.filter(s=>state(s)==='send');
     body.innerHTML=
-      (last?'<div class="fact-last"><div class="fact-last-head">Última venta</div><strong>#'+e$(last.folio)+' · '+e$(last.cliente)+'</strong> '+badge(last)+'<span>'+e$(nice(sDate(last)))+' · '+m$(total(last))+'</span>'+
+      (last?'<div class="fact-last"><div class="fact-last-head">Última venta</div><strong>#'+e$(last.folio)+' · '+e$(last.cliente)+'</strong>'+(state(last)==='send'?' <span class="badge badge-red">Enviar factura</span>':'')+'<span>'+e$(nice(sDate(last)))+' · '+m$(total(last))+'</span>'+
         '<button type="button" class="primary wide fact-open" data-id="'+e$(last.id)+'">📄 Datos para facturar: abrir SII y copiar todo en orden</button></div>':'<p class="muted">Todavía no hay ventas.</p>')+
       '<div class="fact-sii"><button type="button" class="secondary fact-sii-open" data-kind="afecta">🔗 Abrir SII · Factura normal</button><button type="button" class="secondary fact-sii-open" data-kind="exenta">🍂 Abrir SII · Factura exenta</button></div>'+
-      '<div class="segmented fact-filter">'+[['send','Por facturar'],['today','Hoy'],['week','Últimos 7 días']].map(([k,t])=>'<button type="button" data-f="'+k+'"'+(st.filter===k?' class="active"':'')+'>'+t+'</button>').join('')+'</div>'+
-      (list.length?list.slice(0,st.shown).map(row).join('')+(list.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más ('+(list.length-st.shown)+')</button>':''):'<p class="muted empty-state">'+(st.filter==='send'?'No hay ventas con "Enviar factura" en los últimos 7 días.':'No hay ventas en este período.')+'</p>');
+      '<p class="fact-range">📅 Período: <b>'+e$(rangeLabel())+'</b> <small>(se cambia arriba, en Hoy / Esta semana / Desde–Hasta)</small></p>'+
+      '<h3 class="fact-h fact-h-send">🔴 Marcados "Enviar factura" ('+send.length+')</h3>'+
+      (send.length?send.slice(0,st.shown).map(row).join('')+(send.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más marcados ('+(send.length-st.shown)+')</button>':''):'<p class="muted">Ningún cliente marcado con "Enviar factura" en este período.</p>')+
+      '<h3 class="fact-h">🧾 Todas las ventas del período ('+list.length+')</h3>'+
+      (list.length?list.slice(0,st.shown).map(row).join('')+(list.length>st.shown?'<button type="button" class="secondary wide fact-more">Ver más ('+(list.length-st.shown)+')</button>':''):'<p class="muted empty-state">No hay ventas en este período.</p>');
   }
+  let rt=null;const later=()=>{clearTimeout(rt);rt=setTimeout(()=>{st.shown=30;render()},120)};
   function build(){
     const view=$('historyView');if(!view||$('factCard'))return;
     const anchor=view.querySelector('section.history-card');if(!anchor)return;
@@ -48,19 +47,21 @@
     card.addEventListener('click',ev=>{
       const o=ev.target.closest('.fact-open');if(o){if(typeof openInvoiceDetail==='function')openInvoiceDetail(o.dataset.id);return}
       const s=ev.target.closest('.fact-sii-open');if(s){const url=typeof SII_URL!=='undefined'&&SII_URL[s.dataset.kind];if(url){if(typeof openSii==='function')openSii(url);else window.open(url,'zipperSII')}return}
-      const f=ev.target.closest('.fact-filter button');if(f){st.filter=f.dataset.f;st.shown=20;render();return}
-      if(ev.target.closest('.fact-more')){st.shown+=20;render()}
+      if(ev.target.closest('.fact-more')){st.shown+=30;render()}
     });
     const css=document.createElement('style');css.textContent=
       '.fact-last{border:2px solid #be185d;border-radius:14px;padding:12px;margin:8px 0;background:#fdf2f8}.fact-last-head{font-size:12px;font-weight:900;color:#be185d;text-transform:uppercase;letter-spacing:.06em}.fact-last strong{font-size:16px}.fact-last span{display:block;color:#475569;margin:3px 0 10px}'+
       '.fact-sii{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}.fact-sii button{min-height:46px}'+
-      '.fact-filter{grid-template-columns:repeat(3,1fr)!important;margin:10px 0}'+
+      '.fact-row .badge,.fact-last .badge{display:inline-block!important;width:auto!important;margin:3px 0 0}.fact-range{margin:10px 0 4px;font-size:14px}.fact-range small{color:#64748b}.fact-h{margin:14px 0 4px;font-size:16px}.fact-h-send{color:#b91c1c}.fact-row.fact-send{background:#fef2f2;border:1px solid #fca5a5;border-radius:12px;padding:10px;margin:6px 0}'+
       '.fact-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #e5e7eb}.fact-row span{display:block;color:#6b7280;font-size:12.5px;margin-top:3px}.fact-row button{white-space:nowrap;min-height:40px}'+
       '@media(max-width:600px){.fact-sii{grid-template-columns:1fr}}';
     document.head.appendChild(css);
     render();
   }
   document.addEventListener('click',ev=>{if(ev.target.closest&&ev.target.closest('#historyTab'))setTimeout(()=>{build();render()},80)});
+  document.addEventListener('click',ev=>{if(ev.target.closest&&ev.target.closest('#historyQuick, #historyPrev, #historyNext, .history-card .segmented, .history-card [data-quick]'))later()},true);
+  document.addEventListener('change',ev=>{if(ev.target&&/^history(From|To|InvoiceOnly)$/.test(ev.target.id||''))later()},true);
+  document.addEventListener('input',ev=>{if(ev.target&&ev.target.id==='historySearch')later()},true);
   window.addEventListener('storage',ev=>{if(ev.key==='zipperComprobantes'||ev.key==='zipperClientes')render()});
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>setTimeout(build,350),{once:true});else setTimeout(build,350);
   window.zipperFacturacion={render};
