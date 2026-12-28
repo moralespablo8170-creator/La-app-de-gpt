@@ -34,7 +34,7 @@
     return out;
   }
   function debtors(){
-    const avisos=readJSON(AVISOS_KEY,{}),cmap=new Map((typeof readArrayRO==='function'?readArrayRO('zipperClientes'):getClients()).map(c=>[String(c?.id),c]));
+    const avisos=readJSON(AVISOS_KEY,{}),cmap=new Map((typeof readArrayRO==='function'?readArrayRO('zipperClientes'):getClients()).filter(c=>c&&!c.deleted).map(c=>[String(c?.id),c]));
     return debtClients().map(d=>{
       const open=openSales(d.id),oldest=open[0]?.date||'',days=oldest?daysSince(oldest):0;
       return {...d,client:cmap.get(String(d.id)),open,oldest,days,level:level(days),lastNotice:avisos[d.id]||''};
