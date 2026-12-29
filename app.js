@@ -1156,19 +1156,23 @@ function attendedClients(){
 }
 function renderHistorySummary(){
  const box=$('historySummary');if(!box)return;
- const sales=historySalesInRange(),clients=attendedClients(),total=sales.reduce((a,s)=>a+saleTotal(s),0),net=Math.round(total/1.19),toInvoice=sales.filter(s=>saleInvoiceState(s)==='send');
+ const sales=historySalesInRange(),clients=attendedClients(),total=sales.reduce((a,s)=>a+saleTotal(s),0),net=Math.round(total/1.19),toInvoice=sales.filter(s=>saleInvoiceState(s)==='send'&&!s.invoiceMade);
  $('historyRangeLabel').textContent=historyRangeLabel($('historyFrom').value,$('historyTo').value);
  document.querySelectorAll('#historyQuick button').forEach(b=>b.classList.toggle('active',b.dataset.quick===historyQuick));
  box.innerHTML='<div class="summary-tile tile-blue"><strong>'+sales.length+'</strong><span>Ventas</span></div><div class="summary-tile tile-violet"><strong>'+clients.length+'</strong><span>Clientes atendidos</span></div><div class="summary-tile tile-green"><strong>'+money(total)+'</strong><span>Total con IVA</span></div><div class="summary-tile tile-amber"><strong>'+money(net)+'</strong><span>Neto ref. · IVA '+money(total-net)+'</span></div><div class="summary-tile tile-red"><strong>'+toInvoice.length+'</strong><span>Facturas por enviar · '+money(toInvoice.reduce((a,s)=>a+saleTotal(s),0))+'</span></div>';
 }
 function bindHistoryReprint(){
+ document.querySelectorAll('.sale-made-toggle').forEach(b=>b.onclick=()=>toggleSaleMade(b.dataset.saleId,b.dataset.on==='1'));
  document.querySelectorAll('.invoice-detail').forEach(b=>b.onclick=()=>openInvoiceDetail(b.dataset.saleId));
  document.querySelectorAll('.history-reprint').forEach(b=>b.onclick=()=>{const sale=getSales().find(x=>String(x.id)===String(b.dataset.saleId));if(!sale){alert('No se encontró esta venta.');return}renderPrint(sale);openReceiptPreview()});
 }
+function saleMadeLabel(s){try{const d=new Date(s.invoiceMade);return d.toLocaleDateString('es-CL',{day:'2-digit',month:'2-digit'})+' '+d.toLocaleTimeString('es-CL',{hour:'2-digit',minute:'2-digit'})}catch(_){return ''}}
 function historySaleRow(s){
- const state=saleInvoiceState(s);
- return '<article class="history-row"><div><strong>#'+esc(s.folio)+' · '+esc(s.cliente)+' '+invoiceBadge(state)+'</strong><span>'+esc(s.ruta||'Sin ruta')+' · '+plural((s.items||[]).length,'línea','líneas')+' · '+esc(paymentLabel(s))+'</span></div><div class="actions-small"><strong>'+money(saleTotal(s))+'</strong><button class="secondary history-reprint" data-sale-id="'+esc(s.id)+'" type="button">🧾 Ver ticket</button><button class="secondary invoice-detail" data-sale-id="'+esc(s.id)+'" type="button">📄 Datos para facturar</button></div></article>';
+ const state=saleInvoiceState(s),made=!!s.invoiceMade;
+ return '<article class="history-row'+(made?' sale-made':'')+'" data-sale-row="'+esc(s.id)+'"><div><strong>#'+esc(s.folio)+' · '+esc(s.cliente)+' '+(made?'<span class="badge badge-green">✔ Factura hecha '+esc(saleMadeLabel(s))+'</span>':invoiceBadge(state))+'</strong><span>'+esc(s.ruta||'Sin ruta')+' · '+plural((s.items||[]).length,'línea','líneas')+' · '+esc(paymentLabel(s))+'</span></div><div class="actions-small"><strong>'+money(saleTotal(s))+'</strong><button class="secondary history-reprint" data-sale-id="'+esc(s.id)+'" type="button">🧾 Ver ticket</button><button class="secondary invoice-detail" data-sale-id="'+esc(s.id)+'" type="button">📄 Datos para facturar</button>'+(made?'<button class="secondary sale-made-toggle" data-sale-id="'+esc(s.id)+'" data-on="0" type="button">↩️ Desmarcar hecho</button>':'<button class="invoice-made-btn sale-made-toggle" data-sale-id="'+esc(s.id)+'" data-on="1" type="button">✅ Hecho</button>')+'</div></article>';
 }
+// Marca/desmarca UNA venta como factura hecha y la actualiza en su mismo lugar (no cambia el orden).
+function toggleSaleMade(id,on){const all=readArray('zipperComprobantes');const i=all.findIndex(x=>String(x.id)===String(id));if(i<0)return;const n={...all[i]};if(on)n.invoiceMade=new Date().toISOString();else delete n.invoiceMade;all[i]=n;if(!writeArray('zipperComprobantes',all))return;const row=document.querySelector('[data-sale-row="'+CSS.escape(String(id))+'"]');if(row){const sale=getSales().find(x=>String(x.id)===String(id))||n;row.outerHTML=historySaleRow(sale);bindHistoryReprint()}try{renderHistorySummary()}catch(_){}}
 function renderHistory(){
  renderHistorySummary();
  const from=$('historyFrom').value,to=$('historyTo').value,out=$('historyOutput');

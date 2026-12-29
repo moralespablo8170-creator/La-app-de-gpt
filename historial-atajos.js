@@ -15,11 +15,13 @@
     catalogo:['#0d9488','#2dd4bf','<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>'],
     vendedores:['#2563eb','#60a5fa','<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>'],
     editar:['#4f46e5','#a5b4fc','<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'],
+    cobranza:['#dc2626','#f87171','<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
+    sincompra:['#0284c7','#38bdf8','<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'],
     otro:['#475569','#94a3b8','<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>']
   };
   function btn(key,txt,attr){const a=ART[key]||ART.otro;return '<button type="button" '+attr+' style="--c1:'+a[0]+';--c2:'+a[1]+'"><i class="ha-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+a[2]+'</svg></i>'+txt+'</button>'}
   function label(card){
-    if(card.classList.contains('history-card'))return {key:'ventas',txt:'Ventas'};
+    if(card.classList.contains('history-card'))return {key:'ventas',txt:'Ventas y facturas'};
     const k=(card.querySelector('.kicker')?.textContent||'').trim().toUpperCase();
     let h=(card.querySelector('h2')?.textContent||'').replace(/[\u{1F300}-\u{1FAFF}☀-➿]/gu,'').trim();
     if(card.id==='hcCard')return {key:'cliente',txt:'Por cliente'};
@@ -38,6 +40,7 @@
       const banner=view.querySelector('.page-banner');if(banner)banner.insertAdjacentElement('afterend',nav);else view.prepend(nav);
       nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
         if(b.dataset.act){$(b.dataset.act)?.click();return}
+        if(b.dataset.hist){try{setHistoryType(b.dataset.hist)}catch(_){}const hc=view.querySelector('section.history-card');if(hc)go(hc);return}
         const el=b.dataset.id&&$(b.dataset.id);if(el)go(el)})}
     const list=cards(view);
     list.forEach((c,i)=>{if(!c.id)c.id='histSec'+i;
@@ -45,9 +48,8 @@
     // Botón "Subir al inicio" al costado del título de cada sección (igual que en Productos).
     list.forEach(c=>{if(c.querySelector(':scope > .hist-subir-top'))return;const b=document.createElement('button');b.type='button';b.className='subir-inicio subir-mini hist-subir-top';b.textContent='⬆️ Subir al inicio';b.onclick=e=>{e.preventDefault();e.stopPropagation();window.scrollTo({top:0,behavior:'smooth'})};
       const h=c.querySelector(':scope > h2');if(h)h.insertAdjacentElement('afterend',b);else c.prepend(b)});
-    const btns=list.map(c=>{const l=label(c);return btn(l.key,l.txt,'data-id="'+c.id+'"')});
+    const btns=[];list.forEach(c=>{const l=label(c);if(c.classList.contains('history-card')){btns.push(btn('ventas','Ventas y facturas','data-hist="sales"'));btns.push(btn('cobranza','Cobranza','data-hist="pending"'));btns.push(btn('sincompra','Sin comprar','data-hist="lost"'))}else btns.push(btn(l.key,l.txt,'data-id="'+c.id+'"'))});
     if($('sellerAdminOpen'))btns.push(btn('vendedores','Vendedores','data-act="sellerAdminOpen"'));
-    if($('catalogAdminOpen'))btns.push(btn('editar','Editar catálogo','data-act="catalogAdminOpen"'));
     const html=btns.join('');if(nav.innerHTML!==html)nav.innerHTML=html;
   }
   function start(){
