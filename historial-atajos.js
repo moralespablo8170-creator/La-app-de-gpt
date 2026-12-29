@@ -17,6 +17,7 @@
     editar:['#4f46e5','#a5b4fc','<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>'],
     cobranza:['#dc2626','#f87171','<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'],
     sincompra:['#0284c7','#38bdf8','<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>'],
+    informe:['#4f46e5','#a5b4fc','<path d="M3 3v18h18"/><path d="M7 16v-4"/><path d="M12 16V8"/><path d="M17 16v-7"/>'],
     otro:['#475569','#94a3b8','<path d="M20 10c0 4.99-5.54 10.19-7.4 11.8a1 1 0 0 1-1.2 0C9.54 20.19 4 14.99 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/>']
   };
   function btn(key,txt,attr){const a=ART[key]||ART.otro;return '<button type="button" '+attr+' style="--c1:'+a[0]+';--c2:'+a[1]+'"><i class="ha-ico"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+a[2]+'</svg></i>'+txt+'</button>'}
@@ -49,7 +50,8 @@
     list.forEach(c=>{if(c.querySelector(':scope > .hist-subir-top'))return;const b=document.createElement('button');b.type='button';b.className='subir-inicio subir-mini hist-subir-top';b.textContent='⬆️ Subir al inicio';b.onclick=e=>{e.preventDefault();e.stopPropagation();window.scrollTo({top:0,behavior:'smooth'})};
       const h=c.querySelector(':scope > h2');if(h)h.insertAdjacentElement('afterend',b);else c.prepend(b)});
     const btns=[];list.forEach(c=>{const l=label(c);if(c.classList.contains('history-card')){btns.push(btn('ventas','Ventas y facturas','data-hist="sales"'));btns.push(btn('cobranza','Cobranza','data-hist="pending"'));btns.push(btn('sincompra','Sin comprar','data-hist="lost"'))}else btns.push(btn(l.key,l.txt,'data-id="'+c.id+'"'))});
-    if($('sellerAdminOpen'))btns.push(btn('vendedores','Vendedores','data-act="sellerAdminOpen"'));
+    btns.push(btn('informe','Informe de ventas por vendedor','data-hist="sellers"'));
+    if($('sellerAdminOpen'))btns.push(btn('vendedores','Control de vendedores','data-act="sellerAdminOpen"'));
     const html=btns.join('');if(nav.innerHTML!==html)nav.innerHTML=html;
   }
   function start(){
