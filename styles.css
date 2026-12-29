@@ -454,4 +454,8 @@
 .subir-flotante.visible{opacity:1;pointer-events:auto;transform:none}
 
 /* Clientes a facturar: marcado como hecho */
+.history-row.sale-made{opacity:.45;background:#f0fdf4!important}.history-row.sale-made .sale-made-toggle{opacity:1}
 .history-row.invoice-made{opacity:.62;background:#f0fdf4!important;border-left-color:#16a34a!important}.invoice-made-btn{background:#16a34a!important;color:#fff!important;border:0!important}.invoice-made-count{margin:6px 0 10px;font-size:14px;color:#14532d;background:#dcfce7;border-radius:10px;padding:8px 10px}
+
+/* La botonera antigua de Historial se reemplazó por los botones de colores */
+#historyView #historyType{display:none!important}
