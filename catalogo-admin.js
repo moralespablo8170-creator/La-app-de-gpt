@@ -54,16 +54,18 @@
     extra=(published?.extra||[]).filter(x=>x&&x.key&&x.name);
     photos={...(published?.photos||{})};names={...(published?.names||{})};
     sections=base.sections.map(s=>s.title);
-    const all=base.sections.flatMap(sec=>sec.items),fixed={};
-    all.forEach(it=>{const l=saved[it.key];if(l==='none'||(l&&byId.has(String(l))))fixed[it.key]=l});
-    const auto=autoLinks(all,ps,Object.fromEntries(Object.entries(fixed).filter(([,v])=>v!=='none')));
+    const all=base.sections.flatMap(sec=>sec.items),fixed={},gone={};
+    // Enlazado a un producto que ya no está en tu app (borrado o desactivado): se oculta del catálogo
+    // y NO se vuelve a enlazar solo con otro producto parecido.
+    all.forEach(it=>{const l=saved[it.key];if(l==='none'||(l&&byId.has(String(l))))fixed[it.key]=l;else if(l&&ps.length)gone[it.key]=String(l)});
+    const auto=autoLinks(all.filter(it=>!(it.key in gone)),ps,Object.fromEntries(Object.entries(fixed).filter(([,v])=>v!=='none')));
     rows=[];
     base.sections.forEach(sec=>{
       sec.items.forEach(it=>{
         const link=fixed[it.key];
         const p=link==='none'?null:link?byId.get(String(link)):(auto[it.key]||null);
         const pub=published?.items?.[it.key];
-        const row={it,sec:sec.title,p,none:link==='none',hidden:!!pub?.userHidden||(!!pub?.hidden&&!pub?.autoHidden),manual:pub?.manual?pub.price:null,modeSet:!!pub?.mode,boxUnits:Number(pub?.box?.units)||unitsOf(it),boxManual:pub?.box?.manual?Number(pub.box.price):null};
+        const row={it,sec:sec.title,p,none:link==='none',gone:gone[it.key]||null,hidden:!!pub?.userHidden||(!!pub?.hidden&&!pub?.autoHidden),manual:pub?.manual?pub.price:null,modeSet:!!pub?.mode,boxUnits:Number(pub?.box?.units)||unitsOf(it),boxManual:pub?.box?.manual?Number(pub.box.price):null};
         row.mode=pub?.mode||(p&&boxMatch(it,p)?'dual':'single');
         rows.push(row);
       });
@@ -77,7 +79,7 @@
     const pos=r=>{const i=order.indexOf(r.sec);return i<0?order.length:i};
     rows=rows.map((r,i)=>({r,i})).sort((a,b)=>pos(a.r)-pos(b.r)||(tables.has(a.r.sec)?n(names[a.r.it.key]||a.r.it.name).localeCompare(n(names[b.r.it.key]||b.r.it.name),'es',{numeric:true}):0)||a.i-b.i).map(x=>x.r);
   }
-  function extraRow(x,byId){const p=byId.get(String(x.productId))||null;const pub=published?.items?.[x.key];return {it:{key:x.key,name:x.name,fmt:x.fmt||'',per:x.per||'unidad',img:x.section==='Remedios'?'catalogo/img/remedios.jpg':'',price:p?Number(p.price):Number(pub?.price||0)},sec:x.section||'Otros productos',p,extra:true,hidden:!!pub?.userHidden,manual:pub?.manual?pub.price:null}}
+  function extraRow(x,byId){const p=byId.get(String(x.productId))||null;const pub=published?.items?.[x.key];const gone=x.productId!=null&&x.productId!==''&&!p&&byId.size>0?String(x.productId):null;return {gone,it:{key:x.key,name:x.name,fmt:x.fmt||'',per:x.per||'unidad',img:x.section==='Remedios'?'catalogo/img/remedios.jpg':'',price:p?Number(p.price):Number(pub?.price||0)},sec:x.section||'Otros productos',p,extra:true,hidden:!!pub?.userHidden,manual:pub?.manual?pub.price:null}}
   // Precio de la caja: el que pusiste a mano, o la oferta de tu producto para esa cantidad, o unidad × cantidad.
   function boxPrice(r){if(r.boxManual!=null)return r.boxManual;const u=r.boxUnits,unit=rowPrice(r);const promo=r.p&&Array.isArray(r.p.promotions)?r.p.promotions.filter(x=>Number(x.minQty)>1&&Number(x.minQty)<=u&&Number(x.price)>0).sort((a,b)=>b.minQty-a.minQty)[0]:null;return Math.round((promo?Math.min(unit,Number(promo.price)):unit)*u)}
   function rowPrice(r){return r.manual!=null?r.manual:r.p&&Number(r.p.price)>0?Number(r.p.price):r.it.price}
@@ -90,11 +92,12 @@
       const promo=r.p&&Array.isArray(r.p.promotions)&&r.p.promotions.find(p=>Number(p.minQty)>1&&Number(p.price)>0&&Number(p.price)<x.price);
       if(promo)x.promo={min:Number(promo.minQty),price:Number(promo.price)};else if(r.p)x.promo=null;
       if(r.hidden){x.hidden=true;x.userHidden=true}
-      else if(hideNoStock&&r.p&&Number(r.p.stock)<=0){x.hidden=true;x.autoHidden=true}
+      else if(r.gone){x.hidden=true;x.autoHidden=true;x.deleted=true}
+      else if(hideNoStock&&r.p&&!(Number(r.p.stock)>0)){x.hidden=true;x.autoHidden=true}
       if((r.mode==='dual'||r.mode==='boxonly')&&r.boxUnits>1){x.mode=r.mode;x.box={units:r.boxUnits,price:boxPrice(r)};if(r.boxManual!=null)x.box.manual=true}
       else if(r.modeSet||r.mode==='single'&&r.p&&unitsOf(r.it)>1)x.mode='single';
       items[r.it.key]=x;
-      if(!r.extra)links[r.it.key]=r.p?String(r.p.id):(r.none?'none':undefined);
+      if(!r.extra)links[r.it.key]=r.p?String(r.p.id):r.gone?r.gone:(r.none?'none':undefined);
     });
     const nm={};Object.entries(names).forEach(([k,v])=>{if(v&&rows.some(r=>r.it.key===k&&!r.extra))nm[k]=v});
     return {version:2,items,links,extra,photos,names:nm,settings:{hideNoStock}};

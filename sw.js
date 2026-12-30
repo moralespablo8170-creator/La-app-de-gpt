@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261229-vf1';
+const CACHE_NAME = 'zipper-app-pwa-20261230-cat1';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -22,9 +22,9 @@ const APP_SHELL = [
   "./punto-equilibrio.js?v=20261223-2",
   "./informe-vendedores.js?v=20261117-4",
   "./vendedores-caja.js?v=20261116-2",
-  "./catalogo-admin.js?v=20261124-unid1",
+  "./catalogo-admin.js?v=20261230-borrados1",
   "./historial-clientes.js?v=20261223-1",
-  "./historial-atajos.js?v=20261229-vf1",
+  "./historial-atajos.js?v=20261229-vf2",
   "./pedidos-catalogo.js?v=20261203-anteriores1",
   "./avisos-inicio.js?v=20261119-1",
   "./inventario-contador.js?v=20261214-inv2",
