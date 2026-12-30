@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zipper-app-pwa-20261230-cat1';
+const CACHE_NAME = 'zipper-app-pwa-20261230-buscar1';
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -14,7 +14,7 @@ const APP_SHELL = [
   "./assets/ilustraciones/vendedores.svg",
   "./assets/ilustraciones/nube.svg",
   "./assets/ilustraciones/carrito.svg",
-  "./app.js?v=20261229-vf1",
+  "./app.js?v=20261230-buscar1",
   "./whatsapp.js?v=20261223-wa1",
   "./cobranza.js?v=20261228-borrado1",
   "./ideas.js?v=20261125-nosug",
@@ -43,7 +43,7 @@ const APP_SHELL = [
   "./repartidor-manifest.json?v=1",
   "./driver-app.js?v=20261223-horario1",
   "./vendedor-manifest.json?v=1",
-  "./seller-app.js?v=20261228-borrado1",
+  "./seller-app.js?v=20261230-buscar1",
   "./vendedor-catalogo.js?v=20261117-3",
   "./seller-admin.html",
   "./seller-admin.js?v=20261228-borrado1",
