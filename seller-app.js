@@ -158,7 +158,11 @@ function showClientSales(id,todayOnly){
  box.scrollIntoView({behavior:'smooth',block:'start'});
 }
 // ===== Precios y búsqueda como en la app del dueño =====
-function searchScore(text,q){const t=norm(text),x=norm(q);if(!x)return 99;if(t===x)return 0;if(t.startsWith(x))return 1;const words=t.split(/[^a-z0-9]+/).filter(Boolean);if(words.some(w=>w.startsWith(x)))return 2;if(t.includes(x))return 3;return 99}
+// Buscador único (igual en la app del dueño y la de vendedores):
+// 0 = igual · 1 = empieza igual · 2 = alguna palabra empieza igual (o todas las palabras buscadas) ·
+// 3 = contenido dentro de una palabra (solo desde 4 letras, para que "tra" no traiga "ul-tra") · 99 = no coincide.
+function pScore(p,q){return Math.min(searchScore(p.name,q),searchScore([p.name,p.color||'',p.flavor||''].join(' '),q))}
+function searchScore(text,q){const t=norm(text),x=norm(q).trim();if(!x)return 99;if(t===x)return 0;if(t.startsWith(x))return 1;const words=t.split(/[^a-z0-9]+/).filter(Boolean),toks=x.split(/[^a-z0-9]+/).filter(Boolean);if(!toks.length)return 99;let sc=2;for(const k of toks){if(words.some(w=>w.startsWith(k)))continue;if(k.length>=4&&t.includes(k)){sc=3;continue}return 99}if(toks.length>1&&!t.includes(x))sc+=.5;return sc}
 // Tabsin limonada: caja de 60 a $27.500 mezclando día y noche (igual que los Big Time Ultra se suman entre colores).
 const isTabsinLim=p=>{const n=String((p?.name||'')+' '+(p?.flavor||'')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');return /\bta[bp]s?[ ._-]*sin/.test(n)&&/limon|calient/.test(n)&&!/pastilla/.test(n)};
 const TABSIN_BOX={minQty:60,price:27500/60,label:'Caja de 60 (día y noche mezclados): $27.500'};
@@ -199,10 +203,11 @@ function renderSale(){
  const cat=$('cartCategory'),cur=cat.value,cats=[...new Set(sellable().map(p=>p.category||'Otros'))].sort((a,b)=>a.localeCompare(b,'es'));
  cat.innerHTML='<option value="">Todas las categorías</option>'+cats.map(x=>'<option value="'+safeText(x)+'">'+safeText(x)+'</option>').join('');if(cats.includes(cur))cat.value=cur;
  const q=$('cartSearchName').value.trim(),catv=cat.value;
- const list=(q.length>=2||catv)?sellable().filter(p=>(!catv||(p.category||'Otros')===catv)&&(!q||searchScore(p.name,q)<99)).sort((a,b)=>searchScore(a.name,q)-searchScore(b.name,q)||String(a.name).localeCompare(String(b.name),'es')).slice(0,q?10:40):[];
- $('productSuggestions').innerHTML=draftId?'':list.map(p=>'<button type="button" class="suggestion" data-pick="'+safeText(p.id)+'">'+dot(p)+'<span><strong>'+safeText(p.name)+'</strong><small>'+money(p.price)+(promosOf(p).length?' <span class="offer">OFERTA</span>':'')+'</small>'+unitLine(p)+stockBadge(availableStock(p))+'</span></button>').join('')||(q.length>=2?'<p class="muted">Sin coincidencias.</p>':'');
+ const list=(q.length>=2||catv)?sellable().filter(p=>(!catv||(p.category||'Otros')===catv)&&(!q||pScore(p,q)<99)).sort((a,b)=>pScore(a,q)-pScore(b,q)||String(a.name).localeCompare(String(b.name),'es')).slice(0,q?10:40):[];
+ $('productSuggestions').innerHTML=list.map(p=>'<button type="button" class="suggestion" data-pick="'+safeText(p.id)+'">'+dot(p)+'<span><strong>'+safeText(p.name)+'</strong><small>'+money(p.price)+(promosOf(p).length?' <span class="offer">OFERTA</span>':'')+'</small>'+unitLine(p)+stockBadge(availableStock(p))+'</span></button>').join('')||(q.length>=2?'<p class="muted">Sin coincidencias.</p>':'');
  const d=draftId?productOf(draftId):null;
- $('productDraft').innerHTML=d?'<div class="draft-product"><div style="display:flex;gap:10px;align-items:center">'+dot(d)+'<div><strong>'+safeText(d.name)+'</strong><small>'+money(d.price)+' · Stock: '+stockBadge(availableStock(d))+(promosOf(d).length?' · Oferta: '+promosOf(d).map(pr=>'desde '+pr.minQty+' a '+money(pr.price)).join(', '):'')+'</small>'+unitLine(d)+'</div></div><div class="draft-controls"><input id="draftQty" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Cantidad" value="'+safeText(draftQty)+'"><button id="assignDraft" class="primary" type="button"'+(Number(draftQty)>=1?'':' disabled')+'>Asignar</button><button id="cancelDraft" class="secondary" type="button">✕</button></div></div>':'';
+ if(draftId&&!d)draftId='';
+ if(!(d&&document.activeElement&&document.activeElement.id==='draftQty'&&$('productDraft').dataset.draft===String(d.id))){$('productDraft').dataset.draft=d?String(d.id):'';$('productDraft').innerHTML=d?'<div class="draft-product"><div style="display:flex;gap:10px;align-items:center">'+dot(d)+'<div><strong>'+safeText(d.name)+'</strong><small>'+money(d.price)+' · Stock: '+stockBadge(availableStock(d))+(promosOf(d).length?' · Oferta: '+promosOf(d).map(pr=>'desde '+pr.minQty+' a '+money(pr.price)).join(', '):'')+'</small>'+unitLine(d)+'</div></div><div class="draft-controls"><input id="draftQty" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Cantidad" value="'+safeText(draftQty)+'"><button id="assignDraft" class="primary" type="button"'+(Number(draftQty)>=1?'':' disabled')+'>Asignar</button><button id="cancelDraft" class="secondary" type="button">✕</button></div></div>':'';}
  // bandeja
  const units=cart.reduce((a,i)=>a+i.qty,0);
  $('cartUnits').textContent=String(units);
@@ -676,7 +681,7 @@ function wire(){
  $('saleCard').addEventListener('click',saleClick);
  $('saleCard').addEventListener('input',e=>{if(e.target.id==='draftQty'){draftQty=String(e.target.value||'').replace(/\D/g,'');e.target.value=draftQty;$('assignDraft').disabled=!(Number(draftQty)>=1)}});
  $('saleCard').addEventListener('keydown',e=>{if(e.target.id==='draftQty'&&e.key==='Enter')$('assignDraft')?.click()});
- $('cartSearchName').oninput=()=>{if(draftId&&!draftQty)draftId='';renderSale()};$('cartCategory').onchange=renderSale;
+ $('cartSearchName').oninput=()=>{if(draftId&&!String($('draftQty')?.value||'').trim())draftId='';renderSale()};$('cartCategory').onchange=renderSale;
   $('closeCart').onclick=closeCart;$('cartVisitedNoSale').onclick=visitedNoSale;
  document.querySelectorAll('.pay-opt').forEach(b=>b.onclick=()=>{$('sellerPayment').value=b.dataset.pay;document.querySelectorAll('.pay-opt').forEach(x=>x.classList.toggle('on',x===b))});$('saveOnly').onclick=()=>saveSale(false);$('saveAndWhatsApp').onclick=()=>saveSale(true);
  $('sellerSalesToday').onclick=e=>{const m=e.target.closest('[data-modsale],[data-annul]');if(m){if(m.dataset.modsale)startEdit(m.dataset.modsale);else annulSale(m.dataset.annul);return}const b=e.target.closest('[data-wa]');if(!b)return;const s=[...queueRead(),...sales].find(x=>String(x.id)===String(b.dataset.wa));if(s)sendWhatsApp(s)};
